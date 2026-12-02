@@ -188,8 +188,11 @@ runs:
       shell: pwsh
       working-directory: ${{ inputs.workdir }}
       run: |
-        $file = Get-ChildItem -Path . -Include 'coverage.cobertura.xml' -Recurse
-        $lineRate = [double](Select-Xml -XPath '//coverage/@line-rate' $file).Node.Value
+        $files = Get-ChildItem -Path . -Include 'coverage.cobertura.xml' -Recurse
+        if (-not $files) { Write-Error "coverage.cobertura.xml not found"; exit 1 }
+        $lineRate = ($files | ForEach-Object {
+        [double](Select-Xml -Path $_.FullName -XPath '/coverage/@line-rate').Node.Value
+        } | Measure-Object -Minimum).Minimum
         $lineRatePct = [Math]::Round($lineRate * 100)
         if ($lineRatePct -lt 80)
         {
