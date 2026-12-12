@@ -195,7 +195,7 @@ jobs:
             ${{
               secrets.target_feed_api_key
                 || (inputs.target_feed_url == ''
-                  && (inputs.workflow_mode == 'work' && secrets.TASKS_TEST_FEED_API_KEY || secrets.TASKS_FEED_API_KEY)
+                  && (inputs.workflow_mode == 'work' && secrets.FSP_TARGET_TEST_NUGET_FEED_API_KEY || secrets.FSP_TARGET_MAIN_NUGET_FEED_API_KEY)
                   || '')
             }}
         run: |
@@ -203,7 +203,7 @@ jobs:
             if (-not [string]::IsNullOrEmpty($env:TARGET_FEED_URL_INPUT)) {
               throw "target_feed_api_key secret must be passed explicitly when target_feed_url is set."
             }
-            throw "No target feed API key found for workflow_mode '$env:WORKFLOW_MODE'. Provide the org/repo secret TASKS_TEST_FEED_API_KEY (work) or TASKS_FEED_API_KEY (main/release), or pass target_feed_api_key."
+            throw "No target feed API key found for workflow_mode '$env:WORKFLOW_MODE'. Provide the org/repo secret FSP_TARGET_TEST_NUGET_FEED_API_KEY (work) or FSP_TARGET_MAIN_NUGET_FEED_API_KEY (main/release), or pass target_feed_api_key."
           }
 
       - name: Check branch for main/release modes
@@ -606,7 +606,7 @@ jobs:
         ${{
           secrets.target_feed_api_key
             || (inputs.target_feed_url == ''
-              && (inputs.workflow_mode == 'work' && secrets.TASKS_TEST_FEED_API_KEY || secrets.TASKS_FEED_API_KEY)
+              && (inputs.workflow_mode == 'work' && secrets.FSP_TARGET_TEST_NUGET_FEED_API_KEY || secrets.FSP_TARGET_MAIN_NUGET_FEED_API_KEY)
               || '')
         }}
     steps:
