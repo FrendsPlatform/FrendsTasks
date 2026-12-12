@@ -1,5 +1,11 @@
 # Changelog
 
+
+## [2.3.0] - 12.12.2026
+
+### Changed
+- Update workflow templates.
+
 ## [2.2.0] - 18.11.2026
 
 ### Changed

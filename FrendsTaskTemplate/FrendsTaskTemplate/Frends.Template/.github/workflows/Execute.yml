@@ -1,0 +1,46 @@
+name: Execute
+permissions:
+  contents: write
+
+on:
+  push:
+    paths:
+      - 'Party.Echo.Execute/**'
+      - '.github/workflows/Execute.yml'
+  workflow_dispatch:
+    inputs:
+      workflow_mode:
+        description: 'Workflow mode: "work" builds, tests and publishes to the TEST feed, "main" builds, tests, publishes to the MAIN feed and creates a GitHub release, "release" builds (test are skipped), publishes to the MAIN feed and creates a GitHub release. "main" and "release" can be run only from the default branch.'
+        type: choice
+        required: true
+        default: work
+        options:
+          - work
+          - main
+          - release
+
+jobs:
+  setup_mode:
+    runs-on: ubuntu-latest
+    outputs:
+      mode: ${{ steps.mode.outputs.mode }}
+    steps:
+      - id: mode
+        run: |
+          if [ -n "${{ inputs.workflow_mode }}" ]; then mode="${{ inputs.workflow_mode }}"
+          elif [ "${{ github.ref }}" = "refs/heads/main" ]; then mode=main
+          else mode=work; fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+
+  pipeline:
+    needs: setup_mode
+    uses: FrendsPlatform/FrendsTasks/.github/workflows/official_task_pipeline.yml@main
+    with:
+      workflow_mode: ${{ needs.setup_mode.outputs.mode }}
+      os: all
+      use_frends_sources: true
+      workdir: Party.Echo.Execute
+      env_var_name_1: FOO
+      env_var_name_2: BAR
+    # Org secrets/vars (BADGE_SERVICE_API_KEY, FSP_*) and the secrets named in env_var_name_N are read by the pipeline.
+    secrets: inherit
