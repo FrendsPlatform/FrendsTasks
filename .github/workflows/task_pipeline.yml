@@ -146,6 +146,27 @@ jobs:
             throw "source_feed_api_key secret must be passed explicitly when source_feed_url is set."
           }
 
+      - name: Check Frends source feed configuration
+        shell: pwsh
+        env:
+          USE_FRENDS_SOURCES: ${{ inputs.use_frends_sources }}
+          SOURCE_FEED_URL_INPUT: ${{ inputs.source_feed_url }}
+          FRENDS_SOURCE_FEED_URL: ${{ vars.FSP_BUILD_TIME_NUGET_FEED_URL }}
+          SOURCE_FEED_API_KEY: ${{ secrets.source_feed_api_key || secrets.FSP_BUILD_TIME_NUGET_FEED_API_KEY }}
+        run: |
+          if ($env:USE_FRENDS_SOURCES -eq 'true' -and [string]::IsNullOrEmpty($env:SOURCE_FEED_URL_INPUT)) {
+            if ([string]::IsNullOrEmpty($env:FRENDS_SOURCE_FEED_URL)) {
+              throw "use_frends_sources is true, but FSP_BUILD_TIME_NUGET_FEED_URL is not configured. Set it or provide source_feed_url."
+            }
+            if ([string]::IsNullOrEmpty($env:SOURCE_FEED_API_KEY)) {
+              throw "use_frends_sources is true, but no build-time NuGet feed API key is configured. Set FSP_BUILD_TIME_NUGET_FEED_API_KEY or pass source_feed_api_key."
+            }
+            $uri = $null
+            if (-not [Uri]::TryCreate($env:FRENDS_SOURCE_FEED_URL, [UriKind]::Absolute, [ref]$uri) -or $uri.Scheme -ne 'https') {
+              throw "FSP_BUILD_TIME_NUGET_FEED_URL must be an absolute https URL."
+            }
+          }
+
       - name: Check target feed URL
         shell: pwsh
         env:
