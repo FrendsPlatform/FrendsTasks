@@ -61,10 +61,6 @@ on:
         required: false
         type: string
         default: '.'
-      target_feed_url:
-        required: false
-        type: string
-        description: 'Optional NuGet feed URL to publish to. When set, it is used instead of the default test/main feed selected by workflow_mode, and target_feed_api_key for that feed must be provided as well.'
       pretest_command:
         required: false
         type: string
@@ -78,17 +74,9 @@ on:
         required: false
         type: boolean
         default: true
-      use_frends_sources:
-        required: false
-        type: boolean
-        default: false
-        description: 'When true, the org-level build-time NuGet feed (vars.FSP_BUILD_TIME_NUGET_FEED_URL, secrets.FSP_BUILD_TIME_NUGET_FEED_API_KEY) is used to restore dependencies, unless source_feed_* secrets are passed explicitly.'
-    # Callers can use "secrets: inherit": org/repo secrets and vars are then read directly by name
-    # (BADGE_SERVICE_API_KEY, FSP_BUILD_TIME_NUGET_FEED_API_KEY, TASKS_FEED_API_KEY, TASKS_TEST_FEED_API_KEY,
-    # and test env var values by their env_var_name_N). Secrets below are optional explicit overrides.
     secrets:
       badge_service_api_key:
-        required: false
+        required: true
       source_feed_url:
         required: false
       source_feed_api_key:
@@ -139,28 +127,9 @@ jobs:
         shell: pwsh
         env:
           WORKFLOW_MODE: ${{ inputs.workflow_mode }}
-          OS_INPUT: ${{ inputs.os }}
-          TARGET_FEED_URL_INPUT: ${{ inputs.target_feed_url }}
-          GITHUB_REF_FULL: ${{ github.ref }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          if ($env:WORKFLOW_MODE -cnotin @('work', 'main', 'release')) {
-            throw "Invalid workflow_mode '$env:WORKFLOW_MODE'. It must be exactly one of: work, main, release (lowercase)."
-          }
-          if ($env:OS_INPUT -cnotin @('win', 'lin', 'all')) {
-            throw "Invalid os '$env:OS_INPUT'. It must be exactly one of: win (Windows only), lin (Linux only), all (both) - lowercase."
-          }
-          if (-not [string]::IsNullOrEmpty($env:TARGET_FEED_URL_INPUT)) {
-            $uri = $null
-            if (-not [Uri]::TryCreate($env:TARGET_FEED_URL_INPUT, [UriKind]::Absolute, [ref]$uri) -or $uri.Scheme -ne 'https') {
-              throw "Invalid target_feed_url '$env:TARGET_FEED_URL_INPUT'. It must be an absolute https URL of a NuGet feed (v3 index.json)."
-            }
-          }
-          if ($env:WORKFLOW_MODE -ne 'work') {
-            $expectedRef = "refs/heads/$env:DEFAULT_BRANCH"
-            if ($env:GITHUB_REF_FULL -ne $expectedRef) {
-              throw "workflow_mode '$env:WORKFLOW_MODE' can only be run from the default branch '$env:DEFAULT_BRANCH', but the current ref is '$env:GITHUB_REF_FULL'. Use workflow_mode 'work' on other branches."
-            }
+          if ($env:WORKFLOW_MODE -notin @('work', 'main', 'release')) {
+            throw 'workflow_mode must be one of: work, main, release.'
           }
 
   prepare_editorconfig:
@@ -204,8 +173,8 @@ jobs:
         uses: FrendsPlatform/FrendsTasks/.github/actions/dotnet-setup@main
         with:
           dotnet_version: ${{ inputs.dotnet_version }}
-          feed_url: ${{ secrets.source_feed_url || (inputs.use_frends_sources && vars.FSP_BUILD_TIME_NUGET_FEED_URL || '') }}
-          api_key: ${{ secrets.source_feed_api_key || (inputs.use_frends_sources && secrets.FSP_BUILD_TIME_NUGET_FEED_API_KEY || '') }}
+          feed_url: ${{ secrets.source_feed_url }}
+          api_key: ${{ secrets.source_feed_api_key }}
 
       - name: Download .editorconfig
         uses: actions/download-artifact@v8.0.1
@@ -252,8 +221,8 @@ jobs:
         uses: FrendsPlatform/FrendsTasks/.github/actions/dotnet-setup@main
         with:
           dotnet_version: ${{ inputs.dotnet_version }}
-          feed_url: ${{ secrets.source_feed_url || (inputs.use_frends_sources && vars.FSP_BUILD_TIME_NUGET_FEED_URL || '') }}
-          api_key: ${{ secrets.source_feed_api_key || (inputs.use_frends_sources && secrets.FSP_BUILD_TIME_NUGET_FEED_API_KEY || '') }}
+          feed_url: ${{ secrets.source_feed_url }}
+          api_key: ${{ secrets.source_feed_api_key }}
 
       - name: Restore
         shell: pwsh
@@ -351,8 +320,8 @@ jobs:
         uses: FrendsPlatform/FrendsTasks/.github/actions/dotnet-setup@main
         with:
           dotnet_version: ${{ inputs.dotnet_version }}
-          feed_url: ${{ secrets.source_feed_url || (inputs.use_frends_sources && vars.FSP_BUILD_TIME_NUGET_FEED_URL || '') }}
-          api_key: ${{ secrets.source_feed_api_key || (inputs.use_frends_sources && secrets.FSP_BUILD_TIME_NUGET_FEED_API_KEY || '') }}
+          feed_url: ${{ secrets.source_feed_url }}
+          api_key: ${{ secrets.source_feed_api_key }}
 
       - name: Download .editorconfig
         uses: actions/download-artifact@v8.0.1
@@ -366,36 +335,36 @@ jobs:
           workdir: ${{ inputs.workdir }}
           pretest_command: ${{ inputs.pretest_command }}
           env_var_name_1: ${{ inputs.env_var_name_1 }}
-          env_var_value_1: ${{ secrets.env_var_value_1 || secrets[inputs.env_var_name_1] }}
+          env_var_value_1: ${{ secrets.env_var_value_1 }}
           env_var_name_2: ${{ inputs.env_var_name_2 }}
-          env_var_value_2: ${{ secrets.env_var_value_2 || secrets[inputs.env_var_name_2] }}
+          env_var_value_2: ${{ secrets.env_var_value_2 }}
           env_var_name_3: ${{ inputs.env_var_name_3 }}
-          env_var_value_3: ${{ secrets.env_var_value_3 || secrets[inputs.env_var_name_3] }}
+          env_var_value_3: ${{ secrets.env_var_value_3 }}
           env_var_name_4: ${{ inputs.env_var_name_4 }}
-          env_var_value_4: ${{ secrets.env_var_value_4 || secrets[inputs.env_var_name_4] }}
+          env_var_value_4: ${{ secrets.env_var_value_4 }}
           env_var_name_5: ${{ inputs.env_var_name_5 }}
-          env_var_value_5: ${{ secrets.env_var_value_5 || secrets[inputs.env_var_name_5] }}
+          env_var_value_5: ${{ secrets.env_var_value_5 }}
           env_var_name_6: ${{ inputs.env_var_name_6 }}
-          env_var_value_6: ${{ secrets.env_var_value_6 || secrets[inputs.env_var_name_6] }}
+          env_var_value_6: ${{ secrets.env_var_value_6 }}
           env_var_name_7: ${{ inputs.env_var_name_7 }}
-          env_var_value_7: ${{ secrets.env_var_value_7 || secrets[inputs.env_var_name_7] }}
+          env_var_value_7: ${{ secrets.env_var_value_7 }}
           env_var_name_8: ${{ inputs.env_var_name_8 }}
-          env_var_value_8: ${{ secrets.env_var_value_8 || secrets[inputs.env_var_name_8] }}
+          env_var_value_8: ${{ secrets.env_var_value_8 }}
           env_var_name_9: ${{ inputs.env_var_name_9 }}
-          env_var_value_9: ${{ secrets.env_var_value_9 || secrets[inputs.env_var_name_9] }}
+          env_var_value_9: ${{ secrets.env_var_value_9 }}
           env_var_name_10: ${{ inputs.env_var_name_10 }}
-          env_var_value_10: ${{ secrets.env_var_value_10 || secrets[inputs.env_var_name_10] }}
+          env_var_value_10: ${{ secrets.env_var_value_10 }}
           env_var_name_11: ${{ inputs.env_var_name_11 }}
-          env_var_value_11: ${{ secrets.env_var_value_11 || secrets[inputs.env_var_name_11] }}
+          env_var_value_11: ${{ secrets.env_var_value_11 }}
           env_var_name_12: ${{ inputs.env_var_name_12 }}
-          env_var_value_12: ${{ secrets.env_var_value_12 || secrets[inputs.env_var_name_12] }}
+          env_var_value_12: ${{ secrets.env_var_value_12 }}
           env_var_name_13: ${{ inputs.env_var_name_13 }}
-          env_var_value_13: ${{ secrets.env_var_value_13 || secrets[inputs.env_var_name_13] }}
+          env_var_value_13: ${{ secrets.env_var_value_13 }}
           env_var_name_14: ${{ inputs.env_var_name_14 }}
-          env_var_value_14: ${{ secrets.env_var_value_14 || secrets[inputs.env_var_name_14] }}
+          env_var_value_14: ${{ secrets.env_var_value_14 }}
           env_var_name_15: ${{ inputs.env_var_name_15 }}
-          env_var_value_15: ${{ secrets.env_var_value_15 || secrets[inputs.env_var_name_15] }}
-          badge_service_api_key: ${{ secrets.badge_service_api_key || secrets.BADGE_SERVICE_API_KEY }}
+          env_var_value_15: ${{ secrets.env_var_value_15 }}
+          badge_service_api_key: ${{ secrets.badge_service_api_key }}
 
   test_linux:
     name: Test on ubuntu-latest
@@ -410,8 +379,8 @@ jobs:
         uses: FrendsPlatform/FrendsTasks/.github/actions/dotnet-setup@main
         with:
           dotnet_version: ${{ inputs.dotnet_version }}
-          feed_url: ${{ secrets.source_feed_url || (inputs.use_frends_sources && vars.FSP_BUILD_TIME_NUGET_FEED_URL || '') }}
-          api_key: ${{ secrets.source_feed_api_key || (inputs.use_frends_sources && secrets.FSP_BUILD_TIME_NUGET_FEED_API_KEY || '') }}
+          feed_url: ${{ secrets.source_feed_url }}
+          api_key: ${{ secrets.source_feed_api_key }}
 
       - name: Download .editorconfig
         uses: actions/download-artifact@v8.0.1
@@ -425,36 +394,36 @@ jobs:
           workdir: ${{ inputs.workdir }}
           pretest_command: ${{ inputs.pretest_command }}
           env_var_name_1: ${{ inputs.env_var_name_1 }}
-          env_var_value_1: ${{ secrets.env_var_value_1 || secrets[inputs.env_var_name_1] }}
+          env_var_value_1: ${{ secrets.env_var_value_1 }}
           env_var_name_2: ${{ inputs.env_var_name_2 }}
-          env_var_value_2: ${{ secrets.env_var_value_2 || secrets[inputs.env_var_name_2] }}
+          env_var_value_2: ${{ secrets.env_var_value_2 }}
           env_var_name_3: ${{ inputs.env_var_name_3 }}
-          env_var_value_3: ${{ secrets.env_var_value_3 || secrets[inputs.env_var_name_3] }}
+          env_var_value_3: ${{ secrets.env_var_value_3 }}
           env_var_name_4: ${{ inputs.env_var_name_4 }}
-          env_var_value_4: ${{ secrets.env_var_value_4 || secrets[inputs.env_var_name_4] }}
+          env_var_value_4: ${{ secrets.env_var_value_4 }}
           env_var_name_5: ${{ inputs.env_var_name_5 }}
-          env_var_value_5: ${{ secrets.env_var_value_5 || secrets[inputs.env_var_name_5] }}
+          env_var_value_5: ${{ secrets.env_var_value_5 }}
           env_var_name_6: ${{ inputs.env_var_name_6 }}
-          env_var_value_6: ${{ secrets.env_var_value_6 || secrets[inputs.env_var_name_6] }}
+          env_var_value_6: ${{ secrets.env_var_value_6 }}
           env_var_name_7: ${{ inputs.env_var_name_7 }}
-          env_var_value_7: ${{ secrets.env_var_value_7 || secrets[inputs.env_var_name_7] }}
+          env_var_value_7: ${{ secrets.env_var_value_7 }}
           env_var_name_8: ${{ inputs.env_var_name_8 }}
-          env_var_value_8: ${{ secrets.env_var_value_8 || secrets[inputs.env_var_name_8] }}
+          env_var_value_8: ${{ secrets.env_var_value_8 }}
           env_var_name_9: ${{ inputs.env_var_name_9 }}
-          env_var_value_9: ${{ secrets.env_var_value_9 || secrets[inputs.env_var_name_9] }}
+          env_var_value_9: ${{ secrets.env_var_value_9 }}
           env_var_name_10: ${{ inputs.env_var_name_10 }}
-          env_var_value_10: ${{ secrets.env_var_value_10 || secrets[inputs.env_var_name_10] }}
+          env_var_value_10: ${{ secrets.env_var_value_10 }}
           env_var_name_11: ${{ inputs.env_var_name_11 }}
-          env_var_value_11: ${{ secrets.env_var_value_11 || secrets[inputs.env_var_name_11] }}
+          env_var_value_11: ${{ secrets.env_var_value_11 }}
           env_var_name_12: ${{ inputs.env_var_name_12 }}
-          env_var_value_12: ${{ secrets.env_var_value_12 || secrets[inputs.env_var_name_12] }}
+          env_var_value_12: ${{ secrets.env_var_value_12 }}
           env_var_name_13: ${{ inputs.env_var_name_13 }}
-          env_var_value_13: ${{ secrets.env_var_value_13 || secrets[inputs.env_var_name_13] }}
+          env_var_value_13: ${{ secrets.env_var_value_13 }}
           env_var_name_14: ${{ inputs.env_var_name_14 }}
-          env_var_value_14: ${{ secrets.env_var_value_14 || secrets[inputs.env_var_name_14] }}
+          env_var_value_14: ${{ secrets.env_var_value_14 }}
           env_var_name_15: ${{ inputs.env_var_name_15 }}
-          env_var_value_15: ${{ secrets.env_var_value_15 || secrets[inputs.env_var_name_15] }}
-          badge_service_api_key: ${{ secrets.badge_service_api_key || secrets.BADGE_SERVICE_API_KEY }}
+          env_var_value_15: ${{ secrets.env_var_value_15 }}
+          badge_service_api_key: ${{ secrets.badge_service_api_key }}
 
   publish:
     name: Publish NuGet package
@@ -473,31 +442,19 @@ jobs:
     env:
       TARGET_FEED_URL: >-
         ${{
-          inputs.target_feed_url != '' && inputs.target_feed_url
-            || inputs.workflow_mode == 'work'
-            && (vars.FSP_TARGET_TEST_NUGET_FEED_URL || 'https://pkgs.dev.azure.com/frends-platform/frends-tasks/_packaging/test/nuget/v3/index.json')
-            || (vars.FSP_TARGET_MAIN_NUGET_FEED_URL || 'https://pkgs.dev.azure.com/frends-platform/frends-tasks/_packaging/main/nuget/v3/index.json')
-        }}
-      # A custom target_feed_url requires its own explicit target_feed_api_key; org keys are only used for the default feeds.
-      TARGET_FEED_API_KEY: >-
-        ${{
-          secrets.target_feed_api_key
-            || (inputs.target_feed_url == ''
-              && (inputs.workflow_mode == 'work' && secrets.TASKS_TEST_FEED_API_KEY || secrets.TASKS_FEED_API_KEY)
-              || '')
+          inputs.workflow_mode == 'work'
+            && 'https://pkgs.dev.azure.com/frends-platform/frends-tasks/_packaging/test/nuget/v3/index.json'
+            || 'https://pkgs.dev.azure.com/frends-platform/frends-tasks/_packaging/main/nuget/v3/index.json'
         }}
     steps:
       - name: Validate target NuGet feed configuration
         shell: pwsh
         env:
+          TARGET_FEED_API_KEY: ${{ secrets.target_feed_api_key }}
           WORKFLOW_MODE: ${{ inputs.workflow_mode }}
-          CUSTOM_FEED_URL: ${{ inputs.target_feed_url }}
         run: |
           if ([string]::IsNullOrEmpty($env:TARGET_FEED_API_KEY)) {
-            if (-not [string]::IsNullOrEmpty($env:CUSTOM_FEED_URL)) {
-              throw "target_feed_api_key secret must be passed explicitly when target_feed_url is set."
-            }
-            throw "No target feed API key found for workflow_mode '$env:WORKFLOW_MODE'. Provide the org/repo secret TASKS_TEST_FEED_API_KEY (work) or TASKS_FEED_API_KEY (main/release), or pass target_feed_api_key."
+            throw "target_feed_api_key is required when workflow_mode is '$env:WORKFLOW_MODE'."
           }
 
       - name: Setup .NET SDK with target NuGet feed
@@ -505,7 +462,7 @@ jobs:
         with:
           dotnet_version: ${{ inputs.dotnet_version }}
           feed_url: ${{ env.TARGET_FEED_URL }}
-          api_key: ${{ env.TARGET_FEED_API_KEY }}
+          api_key: ${{ secrets.target_feed_api_key }}
 
       - name: Download NuGet package(s)
         uses: actions/download-artifact@v8.0.1
@@ -516,13 +473,15 @@ jobs:
       - name: Push NuGet package
         id: push_package
         shell: pwsh
+        env:
+          TARGET_FEED_URL: ${{ env.TARGET_FEED_URL }}
+          TARGET_FEED_API_KEY: ${{ secrets.target_feed_api_key }}
         run: |
           $package = Get-ChildItem -Path packages -Filter *.nupkg -Recurse | Select-Object -First 1
           if ($null -eq $package) {
             throw "The build did not produce a NuGet package."
           }
           "package_name=$($package.Name)" >> $env:GITHUB_OUTPUT
-          "package_id_version=$($package.BaseName)" >> $env:GITHUB_OUTPUT
 
           dotnet nuget push $package.FullName `
             --api-key $env:TARGET_FEED_API_KEY `
@@ -532,14 +491,20 @@ jobs:
             throw "Failed to publish $($package.FullName)."
           }
 
+      - name: Get current date
+        if: ${{ inputs.workflow_mode == 'main' || inputs.workflow_mode == 'release' }}
+        id: date
+        shell: bash
+        run: echo "date=$(date +'%Y-%m-%d')" >> "$GITHUB_OUTPUT"
+
       - name: Create release
         if: ${{ inputs.workflow_mode == 'main' || inputs.workflow_mode == 'release' }}
         uses: softprops/action-gh-release@v3.0.3
         with:
           draft: false
           prerelease: false
-          tag_name: release-${{ steps.push_package.outputs.package_id_version }}
-          name: Release ${{ steps.push_package.outputs.package_id_version }}
+          tag_name: release-${{ steps.push_package.outputs.package_name }}-${{ steps.date.outputs.date }}
+          name: Release ${{ steps.push_package.outputs.package_name }} (${{ steps.date.outputs.date }})
           body: |
             The task was released at https://pkgs.dev.azure.com/frends-platform/frends-tasks/_packaging/main/nuget/v2
             You can install the task via Frends UI Task View, or browse released packages at https://dev.azure.com/frends-platform/frends-tasks/_artifacts/feed/main
