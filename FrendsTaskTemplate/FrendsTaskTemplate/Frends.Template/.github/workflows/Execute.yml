@@ -34,7 +34,7 @@ jobs:
 
   pipeline:
     needs: setup_mode
-    uses: FrendsPlatform/FrendsTasks/.github/workflows/task_pipeline.yml@main
+    uses: FrendsPlatform/FrendsTasks/.github/workflows/official_task_pipeline.yml@main
     with:
       workflow_mode: ${{ needs.setup_mode.outputs.mode }}
       os: all
