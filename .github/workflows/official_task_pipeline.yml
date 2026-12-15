@@ -177,9 +177,10 @@ jobs:
           WORKFLOW_MODE: ${{ inputs.workflow_mode }}
           TARGET_FEED_URL: >-
             ${{
-              inputs.target_feed_url != '' && inputs.target_feed_url
-                || inputs.workflow_mode == 'work' && vars.FSP_TARGET_TEST_NUGET_FEED_URL
-                || vars.FSP_TARGET_MAIN_NUGET_FEED_URL
+              inputs.target_feed_url
+                || (inputs.workflow_mode == 'work' && vars.FSP_TARGET_TEST_NUGET_FEED_URL)
+                || (inputs.workflow_mode != 'work' && vars.FSP_TARGET_MAIN_NUGET_FEED_URL)
+                || ''
             }}
         run: |
           if ([string]::IsNullOrEmpty($env:TARGET_FEED_URL)) {
@@ -198,9 +199,9 @@ jobs:
           TARGET_FEED_API_KEY: >-
             ${{
               secrets.target_feed_api_key
-                || (inputs.target_feed_url == ''
-                  && (inputs.workflow_mode == 'work' && secrets.TASKS_TEST_FEED_API_KEY || secrets.TASKS_FEED_API_KEY)
-                  || '')
+                || (inputs.target_feed_url == '' && inputs.workflow_mode == 'work' && secrets.TASKS_TEST_FEED_API_KEY)
+                || (inputs.target_feed_url == '' && inputs.workflow_mode != 'work' && secrets.TASKS_FEED_API_KEY)
+                || ''
             }}
         run: |
           if ([string]::IsNullOrEmpty($env:TARGET_FEED_API_KEY)) {
@@ -604,17 +605,19 @@ jobs:
       BUILD_ARTIFACT: ${{ inputs.os == 'win' && 'build-windows' || 'build-linux' }}
       TARGET_FEED_URL: >-
         ${{
-          inputs.target_feed_url != '' && inputs.target_feed_url
-            || inputs.workflow_mode == 'work' && vars.FSP_TARGET_TEST_NUGET_FEED_URL
-            || vars.FSP_TARGET_MAIN_NUGET_FEED_URL
+          inputs.target_feed_url
+            || (inputs.workflow_mode == 'work' && vars.FSP_TARGET_TEST_NUGET_FEED_URL)
+            || (inputs.workflow_mode != 'work' && vars.FSP_TARGET_MAIN_NUGET_FEED_URL)
+            || ''
         }}
       # A custom target_feed_url requires its own explicit target_feed_api_key; org keys are only used for the default feeds.
+      # Terms are mutually exclusive on purpose: a missing test key/URL must never fall through to the main feed.
       TARGET_FEED_API_KEY: >-
         ${{
           secrets.target_feed_api_key
-            || (inputs.target_feed_url == ''
-              && (inputs.workflow_mode == 'work' && secrets.TASKS_TEST_FEED_API_KEY || secrets.TASKS_FEED_API_KEY)
-              || '')
+            || (inputs.target_feed_url == '' && inputs.workflow_mode == 'work' && secrets.TASKS_TEST_FEED_API_KEY)
+            || (inputs.target_feed_url == '' && inputs.workflow_mode != 'work' && secrets.TASKS_FEED_API_KEY)
+            || ''
         }}
     steps:
       - name: Setup .NET SDK with target NuGet feed
