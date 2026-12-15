@@ -1,5 +1,9 @@
 ﻿name: Official Frends Task Pipeline
 
+# Least privilege by default; only the release job is elevated to contents: write.
+permissions:
+  contents: read
+
 on:
   workflow_call:
     inputs:
@@ -592,6 +596,9 @@ jobs:
         (needs.test_linux.result == 'success' || needs.test_linux.result == 'skipped')
       }}
     runs-on: ubuntu-latest
+    outputs:
+      package_id_version: ${{ steps.push_package.outputs.package_id_version }}
+      target_feed_url: ${{ env.TARGET_FEED_URL }}
     env:
       # Same build that code_quality uses: Linux, or Windows when Linux was not selected.
       BUILD_ARTIFACT: ${{ inputs.os == 'win' && 'build-windows' || 'build-linux' }}
@@ -644,14 +651,23 @@ jobs:
             throw "Failed to publish $($package.FullName)."
           }
 
+  # Separate job so that contents: write is held only here, never by the job that handles the feed API key.
+  # The caller must grant contents: write, since a called workflow cannot exceed the caller's permissions.
+  release:
+    name: Create GitHub release
+    needs: publish
+    if: ${{ inputs.workflow_mode == 'main' || inputs.workflow_mode == 'release' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
       - name: Create release
-        if: ${{ inputs.workflow_mode == 'main' || inputs.workflow_mode == 'release' }}
         uses: softprops/action-gh-release@v3.0.3
         with:
           draft: false
           prerelease: false
-          tag_name: release-${{ steps.push_package.outputs.package_id_version }}
-          name: Release ${{ steps.push_package.outputs.package_id_version }}
+          tag_name: release-${{ needs.publish.outputs.package_id_version }}
+          name: Release ${{ needs.publish.outputs.package_id_version }}
           body: |
-            The task `${{ steps.push_package.outputs.package_id_version }}` was released to the NuGet feed: ${{ env.TARGET_FEED_URL }}
+            The task `${{ needs.publish.outputs.package_id_version }}` was released to the NuGet feed: ${{ needs.publish.outputs.target_feed_url }}
             You can install the task via Frends UI Task View.
