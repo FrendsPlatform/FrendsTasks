@@ -102,6 +102,10 @@ inputs:
   badge_service_api_key:
     required: true
     description: 'API key used to publish the code coverage badge.'
+  no_build:
+    required: false
+    default: 'false'
+    description: 'When "true", runs the tests against a prebuilt Release output (dotnet test --no-build --configuration Release) instead of building on the runner. The output must come from a build on the same OS.'
 
 runs:
   using: composite
@@ -168,19 +172,23 @@ runs:
       working-directory: ${{ inputs.workdir }}
       run: ${{ inputs.pretest_command }}
 
-    # Build on the test runner itself. Reusing a bin/ built on another OS breaks the Windows test host,
-    # because deps.json / runtimeconfig.dev.json keep the build OS's paths.
+    # With no_build=true the build is reused; it must come from this same OS, because deps.json /
+    # runtimeconfig.dev.json keep the build OS's paths. Otherwise the code is built on the runner.
     - name: Test
       shell: pwsh
       working-directory: ${{ inputs.workdir }}
+      env:
+        NO_BUILD: ${{ inputs.no_build }}
       run: |
+        $buildArgs = @()
+        if ($env:NO_BUILD -eq 'true') { $buildArgs = @('--no-build', '--configuration', 'Release') }
         $settingsFile = ".runtestsettings"
         if (Test-Path $settingsFile) {
           Write-Host "Using $settingsFile found in workspace."
-          dotnet test --settings $settingsFile --collect:"XPlat Code Coverage"
+          dotnet test @buildArgs --settings $settingsFile --collect:"XPlat Code Coverage"
         } else {
           Write-Host "No $settingsFile file found. Running with default settings."
-          dotnet test --collect:"XPlat Code Coverage"
+          dotnet test @buildArgs --collect:"XPlat Code Coverage"
         }
 
     - id: code_coverage

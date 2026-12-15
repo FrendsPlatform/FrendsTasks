@@ -1,4 +1,8 @@
-name: Official Frends Task Pipeline
+﻿name: Official Frends Task Pipeline
+
+# Least privilege by default; only the release job is elevated to contents: write.
+permissions:
+  contents: read
 
 on:
   workflow_call:
@@ -68,73 +72,202 @@ on:
       dotnet_version:
         required: false
         type: string
-        default: '8.0.x'
-        description: 'Version of .NET SDK to use, e.g. 6.0.x, 8.0.x'
+        default: |
+          8.0.x
+          10.0.x
+        description: '.NET SDK version(s) to install, one per line for multiple (e.g. 6.0.x, 8.0.x, 10.0.x). Install every version your Task targets so builds and tests of all target frameworks work.'
       strict_analyzers:
         required: false
         type: boolean
         default: true
+      use_frends_sources:
+        required: false
+        type: boolean
+        default: false
+        description: 'When true, the org-level build-time NuGet feed (vars.FSP_BUILD_TIME_NUGET_FEED_URL, secrets.FSP_BUILD_TIME_NUGET_FEED_API_KEY) is used to restore dependencies, unless source_feed_url / source_feed_api_key are passed explicitly.'
+      source_feed_url:
+        required: false
+        type: string
+        description: 'Optional NuGet feed URL used to restore dependencies. Overrides the build-time feed selected by use_frends_sources; pair it with the source_feed_api_key secret if the feed needs authentication.'
+      target_feed_url:
+        required: false
+        type: string
+        description: 'Optional NuGet feed URL to publish to. When set, it is used instead of the default test/main feed selected by workflow_mode, and target_feed_api_key for that feed must be provided as well.'
     secrets:
       badge_service_api_key:
-        required: true
-      source_feed_url:
         required: false
       source_feed_api_key:
         required: false
       target_feed_api_key:
         required: false
-      env_var_value_1:
-        required: false
-      env_var_value_2:
-        required: false
-      env_var_value_3:
-        required: false
-      env_var_value_4:
-        required: false
-      env_var_value_5:
-        required: false
-      env_var_value_6:
-        required: false
-      env_var_value_7:
-        required: false
-      env_var_value_8:
-        required: false
-      env_var_value_9:
-        required: false
-      env_var_value_10:
-        required: false
-      env_var_value_11:
-        required: false
-      env_var_value_12:
-        required: false
-      env_var_value_13:
-        required: false
-      env_var_value_14:
-        required: false
-      env_var_value_15:
-        required: false
 
 env:
-  NUGET_ARTIFACT_NAME: nuget-packages
+  BUILD_ARTIFACT_PREFIX: build
   EDITORCONFIG_ARTIFACT_NAME: editorconfig
 
 jobs:
-  validate_mode:
-    name: Validate workflow mode
+  validate_inputs:
+    name: Validate inputs
     runs-on: ubuntu-latest
     steps:
-      - name: Check workflow mode
+      - name: Check workflow_mode
         shell: pwsh
         env:
           WORKFLOW_MODE: ${{ inputs.workflow_mode }}
         run: |
-          if ($env:WORKFLOW_MODE -notin @('work', 'main', 'release')) {
-            throw 'workflow_mode must be one of: work, main, release.'
+          if ($env:WORKFLOW_MODE -cnotin @('work', 'main', 'release')) {
+            throw "Invalid workflow_mode '$env:WORKFLOW_MODE'. It must be exactly one of: work, main, release (lowercase)."
           }
+
+      - name: Check os
+        shell: pwsh
+        env:
+          OS_INPUT: ${{ inputs.os }}
+        run: |
+          if ($env:OS_INPUT -cnotin @('win', 'lin', 'all')) {
+            throw "Invalid os '$env:OS_INPUT'. It must be exactly one of: win (Windows only), lin (Linux only), all (both) - lowercase."
+          }
+
+      - name: Check branch for main/release modes
+        shell: pwsh
+        env:
+          WORKFLOW_MODE: ${{ inputs.workflow_mode }}
+          GITHUB_REF_FULL: ${{ github.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if ($env:WORKFLOW_MODE -ne 'work') {
+            $expectedRef = "refs/heads/$env:DEFAULT_BRANCH"
+            if ($env:GITHUB_REF_FULL -ne $expectedRef) {
+              throw "workflow_mode '$env:WORKFLOW_MODE' can only be run from the default branch '$env:DEFAULT_BRANCH', but the current ref is '$env:GITHUB_REF_FULL'. Use workflow_mode 'work' on other branches."
+            }
+          }
+
+  # Single place deciding which NuGet feeds this run uses (based on branch, workflow_mode and inputs).
+  # API key values cannot travel through job outputs (GitHub drops secret values), so the outputs carry the NAME of the
+  # secret to use; downstream jobs read it via secrets[<name>]. Only this job picks a feed or a secret.
+  resolve_feeds:
+    name: Resolve feeds
+    needs: validate_inputs
+    runs-on: ubuntu-latest
+    outputs:
+      source_feed_url: ${{ steps.resolve.outputs.source_feed_url }}
+      source_api_key_secret: ${{ steps.resolve.outputs.source_api_key_secret }}
+      target_feed_url: ${{ steps.resolve.outputs.target_feed_url }}
+      target_api_key_secret: ${{ steps.resolve.outputs.target_api_key_secret }}
+    steps:
+      - id: resolve
+        name: Resolve source and target feeds
+        shell: pwsh
+        env:
+          WORKFLOW_MODE: ${{ inputs.workflow_mode }}
+          BRANCH: ${{ github.ref_name }}
+          USE_FRENDS_SOURCES: ${{ inputs.use_frends_sources }}
+          SOURCE_FEED_URL_INPUT: ${{ inputs.source_feed_url }}
+          TARGET_FEED_URL_INPUT: ${{ inputs.target_feed_url }}
+          FRENDS_SOURCE_FEED_URL: ${{ vars.FSP_BUILD_TIME_NUGET_FEED_URL }}
+          TEST_TARGET_FEED_URL: ${{ vars.FSP_TARGET_TEST_NUGET_FEED_URL }}
+          MAIN_TARGET_FEED_URL: ${{ vars.FSP_TARGET_MAIN_NUGET_FEED_URL }}
+          # Only whether a secret is set is passed here, never its value.
+          HAS_SOURCE_KEY: ${{ secrets.source_feed_api_key != '' }}
+          HAS_FRENDS_SOURCE_KEY: ${{ secrets.FSP_BUILD_TIME_NUGET_FEED_API_KEY != '' }}
+          HAS_TARGET_KEY: ${{ secrets.target_feed_api_key != '' }}
+          HAS_TEST_TARGET_KEY: ${{ secrets.TASKS_TEST_FEED_API_KEY != '' }}
+          HAS_MAIN_TARGET_KEY: ${{ secrets.TASKS_FEED_API_KEY != '' }}
+        run: |
+          function Assert-HttpsUrl([string]$url, [string]$name) {
+            $uri = $null
+            if (-not [Uri]::TryCreate($url, [UriKind]::Absolute, [ref]$uri) -or $uri.Scheme -ne 'https') {
+              throw "Invalid $name '$url'. It must be an absolute https URL of a NuGet feed (v3 index.json)."
+            }
+          }
+
+          $hasSourceKey = $env:HAS_SOURCE_KEY -eq 'true'
+          $hasTargetKey = $env:HAS_TARGET_KEY -eq 'true'
+
+          # Source feed (restore at build time)
+          $sourceUrl = ''
+          $sourceSecret = ''
+          $sourceLabel = 'none'
+          if (-not [string]::IsNullOrEmpty($env:SOURCE_FEED_URL_INPUT)) {
+            Assert-HttpsUrl $env:SOURCE_FEED_URL_INPUT 'source_feed_url'
+            if (-not $hasSourceKey) {
+              throw "source_feed_api_key secret must be passed explicitly when source_feed_url is set."
+            }
+            $sourceUrl = $env:SOURCE_FEED_URL_INPUT
+            $sourceSecret = 'source_feed_api_key'
+            $sourceLabel = 'custom (source_feed_url)'
+          }
+          elseif ($env:USE_FRENDS_SOURCES -eq 'true') {
+            if ([string]::IsNullOrEmpty($env:FRENDS_SOURCE_FEED_URL)) {
+              throw "use_frends_sources is true, but FSP_BUILD_TIME_NUGET_FEED_URL is not configured. Set it or provide source_feed_url."
+            }
+            Assert-HttpsUrl $env:FRENDS_SOURCE_FEED_URL 'FSP_BUILD_TIME_NUGET_FEED_URL'
+            if ($hasSourceKey) { $sourceSecret = 'source_feed_api_key' }
+            elseif ($env:HAS_FRENDS_SOURCE_KEY -eq 'true') { $sourceSecret = 'FSP_BUILD_TIME_NUGET_FEED_API_KEY' }
+            else {
+              throw "use_frends_sources is true, but no build-time NuGet feed API key is configured. Set FSP_BUILD_TIME_NUGET_FEED_API_KEY or pass source_feed_api_key."
+            }
+            $sourceUrl = $env:FRENDS_SOURCE_FEED_URL
+            $sourceLabel = 'Frends build-time feed'
+          }
+          elseif ($hasSourceKey) {
+            throw "source_feed_api_key was passed, but there is no source feed to use it with. Set source_feed_url or use_frends_sources."
+          }
+
+          # Target feed (publish). An explicit target_feed_url always needs its own explicit key.
+          if (-not [string]::IsNullOrEmpty($env:TARGET_FEED_URL_INPUT)) {
+            Assert-HttpsUrl $env:TARGET_FEED_URL_INPUT 'target_feed_url'
+            if (-not $hasTargetKey) {
+              throw "target_feed_api_key secret must be passed explicitly when target_feed_url is set."
+            }
+            $targetUrl = $env:TARGET_FEED_URL_INPUT
+            $targetSecret = 'target_feed_api_key'
+            $targetLabel = 'custom (target_feed_url)'
+          }
+          else {
+            if ($env:WORKFLOW_MODE -eq 'work') {
+              $targetUrl = $env:TEST_TARGET_FEED_URL
+              $urlVar = 'FSP_TARGET_TEST_NUGET_FEED_URL'
+              $defaultSecret = 'TASKS_TEST_FEED_API_KEY'
+              $hasDefaultKey = $env:HAS_TEST_TARGET_KEY -eq 'true'
+              $targetLabel = 'TEST feed'
+            }
+            else {
+              $targetUrl = $env:MAIN_TARGET_FEED_URL
+              $urlVar = 'FSP_TARGET_MAIN_NUGET_FEED_URL'
+              $defaultSecret = 'TASKS_FEED_API_KEY'
+              $hasDefaultKey = $env:HAS_MAIN_TARGET_KEY -eq 'true'
+              $targetLabel = 'MAIN feed'
+            }
+            if ([string]::IsNullOrEmpty($targetUrl)) {
+              throw "No target feed URL found for workflow_mode '$env:WORKFLOW_MODE'. Provide the org/repo variable $urlVar, or pass target_feed_url."
+            }
+            Assert-HttpsUrl $targetUrl $urlVar
+            if ($hasTargetKey) { $targetSecret = 'target_feed_api_key' }
+            elseif ($hasDefaultKey) { $targetSecret = $defaultSecret }
+            else {
+              throw "No target feed API key found for workflow_mode '$env:WORKFLOW_MODE'. Provide the org/repo secret $defaultSecret, or pass target_feed_api_key."
+            }
+          }
+
+          "source_feed_url=$sourceUrl" >> $env:GITHUB_OUTPUT
+          "source_api_key_secret=$sourceSecret" >> $env:GITHUB_OUTPUT
+          "target_feed_url=$targetUrl" >> $env:GITHUB_OUTPUT
+          "target_api_key_secret=$targetSecret" >> $env:GITHUB_OUTPUT
+
+          @(
+            "## Feeds for this run",
+            "Branch **$env:BRANCH**, mode **$env:WORKFLOW_MODE**",
+            "",
+            "| | Feed | URL | API key secret |",
+            "|---|---|---|---|",
+            "| Source (restore) | $sourceLabel | $sourceUrl | $sourceSecret |",
+            "| Target (publish) | $targetLabel | $targetUrl | $targetSecret |"
+          ) >> $env:GITHUB_STEP_SUMMARY
 
   prepare_editorconfig:
     name: Prepare .editorconfig
-    needs: validate_mode
+    needs: validate_inputs
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -161,10 +294,11 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
 
-  build:
-    name: Build on ${{ inputs.os == 'win' && 'windows-latest' || 'ubuntu-latest' }}
-    needs: [ validate_mode, prepare_editorconfig ]
-    runs-on: ${{ inputs.os == 'win' && 'windows-latest' || 'ubuntu-latest' }}
+  build_windows:
+    name: Build on windows-latest
+    needs: [ validate_inputs, resolve_feeds, prepare_editorconfig ]
+    if: ${{ inputs.os == 'win' || inputs.os == 'all' }}
+    runs-on: windows-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -173,8 +307,8 @@ jobs:
         uses: FrendsPlatform/FrendsTasks/.github/actions/dotnet-setup@main
         with:
           dotnet_version: ${{ inputs.dotnet_version }}
-          feed_url: ${{ secrets.source_feed_url }}
-          api_key: ${{ secrets.source_feed_api_key }}
+          feed_url: ${{ needs.resolve_feeds.outputs.source_feed_url }}
+          api_key: ${{ secrets[needs.resolve_feeds.outputs.source_api_key_secret] }}
 
       - name: Download .editorconfig
         uses: actions/download-artifact@v8.0.1
@@ -185,23 +319,64 @@ jobs:
       - name: Build
         shell: pwsh
         working-directory: ${{ inputs.workdir }}
-        run: dotnet build
+        run: dotnet build --configuration Release
 
       - name: Pack release version of task
         shell: pwsh
         working-directory: ${{ inputs.workdir }}
-        run: dotnet pack --configuration Release
+        run: dotnet pack --configuration Release --no-build
 
-      - name: Upload NuGet package(s)
+      - name: Upload build output
         uses: actions/upload-artifact@v7.0.1
         with:
-          name: ${{ env.NUGET_ARTIFACT_NAME }}
-          path: ${{ inputs.workdir }}/**/*.nupkg
+          name: ${{ env.BUILD_ARTIFACT_PREFIX }}-windows
+          path: ${{ inputs.workdir }}
+          include-hidden-files: true
           if-no-files-found: error
 
-  code_quality:
-    name: Check Code Quality
-    needs: [ build, prepare_editorconfig ]
+  build_linux:
+    name: Build on ubuntu-latest
+    needs: [ validate_inputs, resolve_feeds, prepare_editorconfig ]
+    if: ${{ inputs.os == 'lin' || inputs.os == 'all' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+
+      - name: Setup
+        uses: FrendsPlatform/FrendsTasks/.github/actions/dotnet-setup@main
+        with:
+          dotnet_version: ${{ inputs.dotnet_version }}
+          feed_url: ${{ needs.resolve_feeds.outputs.source_feed_url }}
+          api_key: ${{ secrets[needs.resolve_feeds.outputs.source_api_key_secret] }}
+
+      - name: Download .editorconfig
+        uses: actions/download-artifact@v8.0.1
+        with:
+          name: ${{ env.EDITORCONFIG_ARTIFACT_NAME }}
+          path: ${{ github.workspace }}
+
+      - name: Build
+        shell: pwsh
+        working-directory: ${{ inputs.workdir }}
+        run: dotnet build --configuration Release
+
+      - name: Pack release version of task
+        shell: pwsh
+        working-directory: ${{ inputs.workdir }}
+        run: dotnet pack --configuration Release --no-build
+
+      - name: Upload build output
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: ${{ env.BUILD_ARTIFACT_PREFIX }}-linux
+          path: ${{ inputs.workdir }}
+          include-hidden-files: true
+          if-no-files-found: error
+
+  super_linter:
+    name: Super-Linter
+    needs: validate_inputs
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -217,17 +392,36 @@ jobs:
           IGNORE_GITIGNORED_FILES: true
           FILTER_REGEX_INCLUDE: "${{ inputs.workdir }}/.*"
 
+  code_quality:
+    name: Check Code Quality
+    needs: [ build_linux, build_windows, resolve_feeds, prepare_editorconfig ]
+    # Reuses the Linux build; falls back to the Windows build when Linux was not selected.
+    if: >-
+      ${{
+        !cancelled() &&
+        !contains(needs.*.result, 'failure') &&
+        (needs.build_linux.result == 'success' || needs.build_windows.result == 'success')
+      }}
+    # Must run on the same OS as the build it reuses (obj/project.assets.json holds OS-specific paths).
+    runs-on: ${{ inputs.os == 'win' && 'windows-latest' || 'ubuntu-latest' }}
+    env:
+      BUILD_ARTIFACT: ${{ inputs.os == 'win' && 'build-windows' || 'build-linux' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+
       - name: Setup
         uses: FrendsPlatform/FrendsTasks/.github/actions/dotnet-setup@main
         with:
           dotnet_version: ${{ inputs.dotnet_version }}
-          feed_url: ${{ secrets.source_feed_url }}
-          api_key: ${{ secrets.source_feed_api_key }}
+          feed_url: ${{ needs.resolve_feeds.outputs.source_feed_url }}
+          api_key: ${{ secrets[needs.resolve_feeds.outputs.source_api_key_secret] }}
 
-      - name: Restore
-        shell: pwsh
-        working-directory: ${{ inputs.workdir }}
-        run: dotnet restore
+      - name: Download build output
+        uses: actions/download-artifact@v8.0.1
+        with:
+          name: ${{ env.BUILD_ARTIFACT }}
+          path: ${{ github.workspace }}/${{ inputs.workdir }}
 
       - name: Enable global .NET tools
         shell: pwsh
@@ -306,11 +500,10 @@ jobs:
               $proj.FullName
           }
 
-
   test_windows:
     name: Test on windows-latest
-    needs: [ build, prepare_editorconfig ]
-    if: ${{ (inputs.os == 'win' || inputs.os == 'all') && inputs.workflow_mode != 'release' }}
+    needs: [ build_windows, resolve_feeds ]
+    if: ${{ needs.build_windows.result == 'success' && inputs.workflow_mode != 'release' }}
     runs-on: windows-latest
     steps:
       - name: Checkout
@@ -320,14 +513,14 @@ jobs:
         uses: FrendsPlatform/FrendsTasks/.github/actions/dotnet-setup@main
         with:
           dotnet_version: ${{ inputs.dotnet_version }}
-          feed_url: ${{ secrets.source_feed_url }}
-          api_key: ${{ secrets.source_feed_api_key }}
+          feed_url: ${{ needs.resolve_feeds.outputs.source_feed_url }}
+          api_key: ${{ secrets[needs.resolve_feeds.outputs.source_api_key_secret] }}
 
-      - name: Download .editorconfig
+      - name: Download build output
         uses: actions/download-artifact@v8.0.1
         with:
-          name: ${{ env.EDITORCONFIG_ARTIFACT_NAME }}
-          path: ${{ github.workspace }}
+          name: ${{ env.BUILD_ARTIFACT_PREFIX }}-windows
+          path: ${{ github.workspace }}/${{ inputs.workdir }}
 
       - name: Test
         uses: FrendsPlatform/FrendsTasks/.github/actions/dotnet-test@main
@@ -335,41 +528,42 @@ jobs:
           workdir: ${{ inputs.workdir }}
           pretest_command: ${{ inputs.pretest_command }}
           env_var_name_1: ${{ inputs.env_var_name_1 }}
-          env_var_value_1: ${{ secrets.env_var_value_1 }}
+          env_var_value_1: ${{ secrets[inputs.env_var_name_1] }}
           env_var_name_2: ${{ inputs.env_var_name_2 }}
-          env_var_value_2: ${{ secrets.env_var_value_2 }}
+          env_var_value_2: ${{ secrets[inputs.env_var_name_2] }}
           env_var_name_3: ${{ inputs.env_var_name_3 }}
-          env_var_value_3: ${{ secrets.env_var_value_3 }}
+          env_var_value_3: ${{ secrets[inputs.env_var_name_3] }}
           env_var_name_4: ${{ inputs.env_var_name_4 }}
-          env_var_value_4: ${{ secrets.env_var_value_4 }}
+          env_var_value_4: ${{ secrets[inputs.env_var_name_4] }}
           env_var_name_5: ${{ inputs.env_var_name_5 }}
-          env_var_value_5: ${{ secrets.env_var_value_5 }}
+          env_var_value_5: ${{ secrets[inputs.env_var_name_5] }}
           env_var_name_6: ${{ inputs.env_var_name_6 }}
-          env_var_value_6: ${{ secrets.env_var_value_6 }}
+          env_var_value_6: ${{ secrets[inputs.env_var_name_6] }}
           env_var_name_7: ${{ inputs.env_var_name_7 }}
-          env_var_value_7: ${{ secrets.env_var_value_7 }}
+          env_var_value_7: ${{ secrets[inputs.env_var_name_7] }}
           env_var_name_8: ${{ inputs.env_var_name_8 }}
-          env_var_value_8: ${{ secrets.env_var_value_8 }}
+          env_var_value_8: ${{ secrets[inputs.env_var_name_8] }}
           env_var_name_9: ${{ inputs.env_var_name_9 }}
-          env_var_value_9: ${{ secrets.env_var_value_9 }}
+          env_var_value_9: ${{ secrets[inputs.env_var_name_9] }}
           env_var_name_10: ${{ inputs.env_var_name_10 }}
-          env_var_value_10: ${{ secrets.env_var_value_10 }}
+          env_var_value_10: ${{ secrets[inputs.env_var_name_10] }}
           env_var_name_11: ${{ inputs.env_var_name_11 }}
-          env_var_value_11: ${{ secrets.env_var_value_11 }}
+          env_var_value_11: ${{ secrets[inputs.env_var_name_11] }}
           env_var_name_12: ${{ inputs.env_var_name_12 }}
-          env_var_value_12: ${{ secrets.env_var_value_12 }}
+          env_var_value_12: ${{ secrets[inputs.env_var_name_12] }}
           env_var_name_13: ${{ inputs.env_var_name_13 }}
-          env_var_value_13: ${{ secrets.env_var_value_13 }}
+          env_var_value_13: ${{ secrets[inputs.env_var_name_13] }}
           env_var_name_14: ${{ inputs.env_var_name_14 }}
-          env_var_value_14: ${{ secrets.env_var_value_14 }}
+          env_var_value_14: ${{ secrets[inputs.env_var_name_14] }}
           env_var_name_15: ${{ inputs.env_var_name_15 }}
-          env_var_value_15: ${{ secrets.env_var_value_15 }}
-          badge_service_api_key: ${{ secrets.badge_service_api_key }}
+          env_var_value_15: ${{ secrets[inputs.env_var_name_15] }}
+          badge_service_api_key: ${{ secrets.badge_service_api_key || secrets.BADGE_SERVICE_API_KEY }}
+          no_build: true
 
   test_linux:
     name: Test on ubuntu-latest
-    needs: [ build, prepare_editorconfig ]
-    if: ${{ (inputs.os == 'lin' || inputs.os == 'all') && inputs.workflow_mode != 'release' }}
+    needs: [ build_linux, resolve_feeds ]
+    if: ${{ needs.build_linux.result == 'success' && inputs.workflow_mode != 'release' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -379,14 +573,14 @@ jobs:
         uses: FrendsPlatform/FrendsTasks/.github/actions/dotnet-setup@main
         with:
           dotnet_version: ${{ inputs.dotnet_version }}
-          feed_url: ${{ secrets.source_feed_url }}
-          api_key: ${{ secrets.source_feed_api_key }}
+          feed_url: ${{ needs.resolve_feeds.outputs.source_feed_url }}
+          api_key: ${{ secrets[needs.resolve_feeds.outputs.source_api_key_secret] }}
 
-      - name: Download .editorconfig
+      - name: Download build output
         uses: actions/download-artifact@v8.0.1
         with:
-          name: ${{ env.EDITORCONFIG_ARTIFACT_NAME }}
-          path: ${{ github.workspace }}
+          name: ${{ env.BUILD_ARTIFACT_PREFIX }}-linux
+          path: ${{ github.workspace }}/${{ inputs.workdir }}
 
       - name: Test
         uses: FrendsPlatform/FrendsTasks/.github/actions/dotnet-test@main
@@ -394,94 +588,88 @@ jobs:
           workdir: ${{ inputs.workdir }}
           pretest_command: ${{ inputs.pretest_command }}
           env_var_name_1: ${{ inputs.env_var_name_1 }}
-          env_var_value_1: ${{ secrets.env_var_value_1 }}
+          env_var_value_1: ${{ secrets[inputs.env_var_name_1] }}
           env_var_name_2: ${{ inputs.env_var_name_2 }}
-          env_var_value_2: ${{ secrets.env_var_value_2 }}
+          env_var_value_2: ${{ secrets[inputs.env_var_name_2] }}
           env_var_name_3: ${{ inputs.env_var_name_3 }}
-          env_var_value_3: ${{ secrets.env_var_value_3 }}
+          env_var_value_3: ${{ secrets[inputs.env_var_name_3] }}
           env_var_name_4: ${{ inputs.env_var_name_4 }}
-          env_var_value_4: ${{ secrets.env_var_value_4 }}
+          env_var_value_4: ${{ secrets[inputs.env_var_name_4] }}
           env_var_name_5: ${{ inputs.env_var_name_5 }}
-          env_var_value_5: ${{ secrets.env_var_value_5 }}
+          env_var_value_5: ${{ secrets[inputs.env_var_name_5] }}
           env_var_name_6: ${{ inputs.env_var_name_6 }}
-          env_var_value_6: ${{ secrets.env_var_value_6 }}
+          env_var_value_6: ${{ secrets[inputs.env_var_name_6] }}
           env_var_name_7: ${{ inputs.env_var_name_7 }}
-          env_var_value_7: ${{ secrets.env_var_value_7 }}
+          env_var_value_7: ${{ secrets[inputs.env_var_name_7] }}
           env_var_name_8: ${{ inputs.env_var_name_8 }}
-          env_var_value_8: ${{ secrets.env_var_value_8 }}
+          env_var_value_8: ${{ secrets[inputs.env_var_name_8] }}
           env_var_name_9: ${{ inputs.env_var_name_9 }}
-          env_var_value_9: ${{ secrets.env_var_value_9 }}
+          env_var_value_9: ${{ secrets[inputs.env_var_name_9] }}
           env_var_name_10: ${{ inputs.env_var_name_10 }}
-          env_var_value_10: ${{ secrets.env_var_value_10 }}
+          env_var_value_10: ${{ secrets[inputs.env_var_name_10] }}
           env_var_name_11: ${{ inputs.env_var_name_11 }}
-          env_var_value_11: ${{ secrets.env_var_value_11 }}
+          env_var_value_11: ${{ secrets[inputs.env_var_name_11] }}
           env_var_name_12: ${{ inputs.env_var_name_12 }}
-          env_var_value_12: ${{ secrets.env_var_value_12 }}
+          env_var_value_12: ${{ secrets[inputs.env_var_name_12] }}
           env_var_name_13: ${{ inputs.env_var_name_13 }}
-          env_var_value_13: ${{ secrets.env_var_value_13 }}
+          env_var_value_13: ${{ secrets[inputs.env_var_name_13] }}
           env_var_name_14: ${{ inputs.env_var_name_14 }}
-          env_var_value_14: ${{ secrets.env_var_value_14 }}
+          env_var_value_14: ${{ secrets[inputs.env_var_name_14] }}
           env_var_name_15: ${{ inputs.env_var_name_15 }}
-          env_var_value_15: ${{ secrets.env_var_value_15 }}
-          badge_service_api_key: ${{ secrets.badge_service_api_key }}
+          env_var_value_15: ${{ secrets[inputs.env_var_name_15] }}
+          badge_service_api_key: ${{ secrets.badge_service_api_key || secrets.BADGE_SERVICE_API_KEY }}
+          no_build: true
 
   publish:
     name: Publish NuGet package
-    needs: [ build, code_quality, test_windows, test_linux ]
+    needs: [ resolve_feeds, build_linux, build_windows, super_linter, code_quality, test_windows, test_linux ]
     # Test jobs are skipped in "release" mode or for an OS not selected via inputs.os,
     # so "skipped" is accepted for them, but any failure/cancellation blocks publishing.
     if: >-
       ${{
         always() &&
-        needs.build.result == 'success' &&
+        (needs.build_linux.result == 'success' || needs.build_windows.result == 'success') &&
+        needs.build_linux.result != 'failure' &&
+        needs.build_windows.result != 'failure' &&
+        needs.super_linter.result == 'success' &&
         needs.code_quality.result == 'success' &&
         (needs.test_windows.result == 'success' || needs.test_windows.result == 'skipped') &&
         (needs.test_linux.result == 'success' || needs.test_linux.result == 'skipped')
       }}
     runs-on: ubuntu-latest
+    outputs:
+      package_id_version: ${{ steps.push_package.outputs.package_id_version }}
     env:
-      TARGET_FEED_URL: >-
-        ${{
-          inputs.workflow_mode == 'work'
-            && 'https://pkgs.dev.azure.com/frends-platform/frends-tasks/_packaging/test/nuget/v3/index.json'
-            || 'https://pkgs.dev.azure.com/frends-platform/frends-tasks/_packaging/main/nuget/v3/index.json'
-        }}
+      # Same build that code_quality uses: Linux, or Windows when Linux was not selected.
+      BUILD_ARTIFACT: ${{ inputs.os == 'win' && 'build-windows' || 'build-linux' }}
+      TARGET_FEED_URL: ${{ needs.resolve_feeds.outputs.target_feed_url }}
+      TARGET_FEED_API_KEY: ${{ secrets[needs.resolve_feeds.outputs.target_api_key_secret] }}
     steps:
-      - name: Validate target NuGet feed configuration
-        shell: pwsh
-        env:
-          TARGET_FEED_API_KEY: ${{ secrets.target_feed_api_key }}
-          WORKFLOW_MODE: ${{ inputs.workflow_mode }}
-        run: |
-          if ([string]::IsNullOrEmpty($env:TARGET_FEED_API_KEY)) {
-            throw "target_feed_api_key is required when workflow_mode is '$env:WORKFLOW_MODE'."
-          }
-
       - name: Setup .NET SDK with target NuGet feed
         uses: FrendsPlatform/FrendsTasks/.github/actions/dotnet-setup@main
         with:
           dotnet_version: ${{ inputs.dotnet_version }}
           feed_url: ${{ env.TARGET_FEED_URL }}
-          api_key: ${{ secrets.target_feed_api_key }}
+          api_key: ${{ env.TARGET_FEED_API_KEY }}
 
-      - name: Download NuGet package(s)
+      - name: Download build output
         uses: actions/download-artifact@v8.0.1
         with:
-          name: ${{ env.NUGET_ARTIFACT_NAME }}
+          name: ${{ env.BUILD_ARTIFACT }}
           path: packages
 
       - name: Push NuGet package
         id: push_package
         shell: pwsh
-        env:
-          TARGET_FEED_URL: ${{ env.TARGET_FEED_URL }}
-          TARGET_FEED_API_KEY: ${{ secrets.target_feed_api_key }}
         run: |
-          $package = Get-ChildItem -Path packages -Filter *.nupkg -Recurse | Select-Object -First 1
+          $package = Get-ChildItem -Path packages -Filter *.nupkg -Recurse |
+            Where-Object { $_.FullName -notmatch '[\\/]obj[\\/]' } |
+            Select-Object -First 1
           if ($null -eq $package) {
             throw "The build did not produce a NuGet package."
           }
           "package_name=$($package.Name)" >> $env:GITHUB_OUTPUT
+          "package_id_version=$($package.BaseName)" >> $env:GITHUB_OUTPUT
 
           dotnet nuget push $package.FullName `
             --api-key $env:TARGET_FEED_API_KEY `
@@ -491,20 +679,23 @@ jobs:
             throw "Failed to publish $($package.FullName)."
           }
 
-      - name: Get current date
-        if: ${{ inputs.workflow_mode == 'main' || inputs.workflow_mode == 'release' }}
-        id: date
-        shell: bash
-        run: echo "date=$(date +'%Y-%m-%d')" >> "$GITHUB_OUTPUT"
-
+  # Separate job so that contents: write is held only here, never by the job that handles the feed API key.
+  # The caller must grant contents: write, since a called workflow cannot exceed the caller's permissions.
+  release:
+    name: Create GitHub release
+    needs: [ publish, resolve_feeds ]
+    if: ${{ inputs.workflow_mode == 'main' || inputs.workflow_mode == 'release' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
       - name: Create release
-        if: ${{ inputs.workflow_mode == 'main' || inputs.workflow_mode == 'release' }}
         uses: softprops/action-gh-release@v3.0.3
         with:
           draft: false
           prerelease: false
-          tag_name: release-${{ steps.push_package.outputs.package_name }}-${{ steps.date.outputs.date }}
-          name: Release ${{ steps.push_package.outputs.package_name }} (${{ steps.date.outputs.date }})
+          tag_name: release-${{ needs.publish.outputs.package_id_version }}
+          name: Release ${{ needs.publish.outputs.package_id_version }}
           body: |
-            The task was released at https://pkgs.dev.azure.com/frends-platform/frends-tasks/_packaging/main/nuget/v2
-            You can install the task via Frends UI Task View, or browse released packages at https://dev.azure.com/frends-platform/frends-tasks/_artifacts/feed/main
+            The task `${{ needs.publish.outputs.package_id_version }}` was released to the NuGet feed: ${{ needs.resolve_feeds.outputs.target_feed_url }}
+            You can install the task via Frends UI Task View.

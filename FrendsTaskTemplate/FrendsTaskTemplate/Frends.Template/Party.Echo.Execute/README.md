@@ -2,7 +2,7 @@
 
 TaskDescription
 
-[![Build status](https://github.com/FrendsPlatform/Party.Echo/actions/workflows/Execute_main_release.yml/badge.svg)](https://github.com/FrendsPlatform/Party.Echo/actions/workflows/Execute_main_release.yml)
+[![Build status](https://github.com/FrendsPlatform/Party.Echo/actions/workflows/Execute.yml/badge.svg)](https://github.com/FrendsPlatform/Party.Echo/actions/workflows/Execute.yml)
 ![Code Coverage](https://app-github-custom-badges.azurewebsites.net/Badge?key=FrendsPlatform/Party.Echo/Party.Echo.Execute|main)
 [![Repository License](https://img.shields.io/github/license/FrendsPlatform/Party.Echo?label=License)](https://github.com/FrendsPlatform/Party.Echo/blob/main/LICENSE)
 
