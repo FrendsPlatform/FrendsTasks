@@ -128,89 +128,6 @@ jobs:
             throw "Invalid os '$env:OS_INPUT'. It must be exactly one of: win (Windows only), lin (Linux only), all (both) - lowercase."
           }
 
-      - name: Check source feed URL
-        shell: pwsh
-        env:
-          SOURCE_FEED_URL_INPUT: ${{ inputs.source_feed_url }}
-        run: |
-          if (-not [string]::IsNullOrEmpty($env:SOURCE_FEED_URL_INPUT)) {
-            $uri = $null
-            if (-not [Uri]::TryCreate($env:SOURCE_FEED_URL_INPUT, [UriKind]::Absolute, [ref]$uri) -or $uri.Scheme -ne 'https') {
-              throw "Invalid source_feed_url '$env:SOURCE_FEED_URL_INPUT'. It must be an absolute https URL of a NuGet feed (v3 index.json)."
-            }
-          }
-
-      - name: Check source feed API key
-        shell: pwsh
-        env:
-          SOURCE_FEED_URL_INPUT: ${{ inputs.source_feed_url }}
-          SOURCE_FEED_API_KEY: ${{ secrets.source_feed_api_key }}
-        run: |
-          if (-not [string]::IsNullOrEmpty($env:SOURCE_FEED_URL_INPUT) -and [string]::IsNullOrEmpty($env:SOURCE_FEED_API_KEY)) {
-            throw "source_feed_api_key secret must be passed explicitly when source_feed_url is set."
-          }
-
-      - name: Check Frends source feed configuration
-        shell: pwsh
-        env:
-          USE_FRENDS_SOURCES: ${{ inputs.use_frends_sources }}
-          SOURCE_FEED_URL_INPUT: ${{ inputs.source_feed_url }}
-          FRENDS_SOURCE_FEED_URL: ${{ vars.FSP_BUILD_TIME_NUGET_FEED_URL }}
-          SOURCE_FEED_API_KEY: ${{ secrets.source_feed_api_key || secrets.FSP_BUILD_TIME_NUGET_FEED_API_KEY }}
-        run: |
-          if ($env:USE_FRENDS_SOURCES -eq 'true' -and [string]::IsNullOrEmpty($env:SOURCE_FEED_URL_INPUT)) {
-            if ([string]::IsNullOrEmpty($env:FRENDS_SOURCE_FEED_URL)) {
-              throw "use_frends_sources is true, but FSP_BUILD_TIME_NUGET_FEED_URL is not configured. Set it or provide source_feed_url."
-            }
-            if ([string]::IsNullOrEmpty($env:SOURCE_FEED_API_KEY)) {
-              throw "use_frends_sources is true, but no build-time NuGet feed API key is configured. Set FSP_BUILD_TIME_NUGET_FEED_API_KEY or pass source_feed_api_key."
-            }
-            $uri = $null
-            if (-not [Uri]::TryCreate($env:FRENDS_SOURCE_FEED_URL, [UriKind]::Absolute, [ref]$uri) -or $uri.Scheme -ne 'https') {
-              throw "FSP_BUILD_TIME_NUGET_FEED_URL must be an absolute https URL."
-            }
-          }
-
-      - name: Check target feed URL
-        shell: pwsh
-        env:
-          WORKFLOW_MODE: ${{ inputs.workflow_mode }}
-          TARGET_FEED_URL: >-
-            ${{
-              inputs.target_feed_url
-                || (inputs.workflow_mode == 'work' && vars.FSP_TARGET_TEST_NUGET_FEED_URL)
-                || (inputs.workflow_mode != 'work' && vars.FSP_TARGET_MAIN_NUGET_FEED_URL)
-                || ''
-            }}
-        run: |
-          if ([string]::IsNullOrEmpty($env:TARGET_FEED_URL)) {
-            throw "No target feed URL found for workflow_mode '$env:WORKFLOW_MODE'. Provide the org/repo variable FSP_TARGET_TEST_NUGET_FEED_URL (work) or FSP_TARGET_MAIN_NUGET_FEED_URL (main/release), or pass target_feed_url."
-          }
-          $uri = $null
-          if (-not [Uri]::TryCreate($env:TARGET_FEED_URL, [UriKind]::Absolute, [ref]$uri) -or $uri.Scheme -ne 'https') {
-            throw "Invalid target feed URL '$env:TARGET_FEED_URL'. It must be an absolute https URL of a NuGet feed (v3 index.json)."
-          }
-
-      - name: Check target feed API key
-        shell: pwsh
-        env:
-          WORKFLOW_MODE: ${{ inputs.workflow_mode }}
-          TARGET_FEED_URL_INPUT: ${{ inputs.target_feed_url }}
-          TARGET_FEED_API_KEY: >-
-            ${{
-              secrets.target_feed_api_key
-                || (inputs.target_feed_url == '' && inputs.workflow_mode == 'work' && secrets.TASKS_TEST_FEED_API_KEY)
-                || (inputs.target_feed_url == '' && inputs.workflow_mode != 'work' && secrets.TASKS_FEED_API_KEY)
-                || ''
-            }}
-        run: |
-          if ([string]::IsNullOrEmpty($env:TARGET_FEED_API_KEY)) {
-            if (-not [string]::IsNullOrEmpty($env:TARGET_FEED_URL_INPUT)) {
-              throw "target_feed_api_key secret must be passed explicitly when target_feed_url is set."
-            }
-            throw "No target feed API key found for workflow_mode '$env:WORKFLOW_MODE'. Provide the org/repo secret TASKS_TEST_FEED_API_KEY (work) or TASKS_FEED_API_KEY (main/release), or pass target_feed_api_key."
-          }
-
       - name: Check branch for main/release modes
         shell: pwsh
         env:
@@ -224,6 +141,129 @@ jobs:
               throw "workflow_mode '$env:WORKFLOW_MODE' can only be run from the default branch '$env:DEFAULT_BRANCH', but the current ref is '$env:GITHUB_REF_FULL'. Use workflow_mode 'work' on other branches."
             }
           }
+
+  # Single place deciding which NuGet feeds this run uses (based on branch, workflow_mode and inputs).
+  # API key values cannot travel through job outputs (GitHub drops secret values), so the outputs carry the NAME of the
+  # secret to use; downstream jobs read it via secrets[<name>]. Only this job picks a feed or a secret.
+  resolve_feeds:
+    name: Resolve feeds
+    needs: validate_inputs
+    runs-on: ubuntu-latest
+    outputs:
+      source_feed_url: ${{ steps.resolve.outputs.source_feed_url }}
+      source_api_key_secret: ${{ steps.resolve.outputs.source_api_key_secret }}
+      target_feed_url: ${{ steps.resolve.outputs.target_feed_url }}
+      target_api_key_secret: ${{ steps.resolve.outputs.target_api_key_secret }}
+    steps:
+      - id: resolve
+        name: Resolve source and target feeds
+        shell: pwsh
+        env:
+          WORKFLOW_MODE: ${{ inputs.workflow_mode }}
+          BRANCH: ${{ github.ref_name }}
+          USE_FRENDS_SOURCES: ${{ inputs.use_frends_sources }}
+          SOURCE_FEED_URL_INPUT: ${{ inputs.source_feed_url }}
+          TARGET_FEED_URL_INPUT: ${{ inputs.target_feed_url }}
+          FRENDS_SOURCE_FEED_URL: ${{ vars.FSP_BUILD_TIME_NUGET_FEED_URL }}
+          TEST_TARGET_FEED_URL: ${{ vars.FSP_TARGET_TEST_NUGET_FEED_URL }}
+          MAIN_TARGET_FEED_URL: ${{ vars.FSP_TARGET_MAIN_NUGET_FEED_URL }}
+          # Only whether a secret is set is passed here, never its value.
+          HAS_SOURCE_KEY: ${{ secrets.source_feed_api_key != '' }}
+          HAS_FRENDS_SOURCE_KEY: ${{ secrets.FSP_BUILD_TIME_NUGET_FEED_API_KEY != '' }}
+          HAS_TARGET_KEY: ${{ secrets.target_feed_api_key != '' }}
+          HAS_TEST_TARGET_KEY: ${{ secrets.TASKS_TEST_FEED_API_KEY != '' }}
+          HAS_MAIN_TARGET_KEY: ${{ secrets.TASKS_FEED_API_KEY != '' }}
+        run: |
+          function Assert-HttpsUrl([string]$url, [string]$name) {
+            $uri = $null
+            if (-not [Uri]::TryCreate($url, [UriKind]::Absolute, [ref]$uri) -or $uri.Scheme -ne 'https') {
+              throw "Invalid $name '$url'. It must be an absolute https URL of a NuGet feed (v3 index.json)."
+            }
+          }
+
+          $hasSourceKey = $env:HAS_SOURCE_KEY -eq 'true'
+          $hasTargetKey = $env:HAS_TARGET_KEY -eq 'true'
+
+          # Source feed (restore at build time)
+          $sourceUrl = ''
+          $sourceSecret = ''
+          $sourceLabel = 'none'
+          if (-not [string]::IsNullOrEmpty($env:SOURCE_FEED_URL_INPUT)) {
+            Assert-HttpsUrl $env:SOURCE_FEED_URL_INPUT 'source_feed_url'
+            if (-not $hasSourceKey) {
+              throw "source_feed_api_key secret must be passed explicitly when source_feed_url is set."
+            }
+            $sourceUrl = $env:SOURCE_FEED_URL_INPUT
+            $sourceSecret = 'source_feed_api_key'
+            $sourceLabel = 'custom (source_feed_url)'
+          }
+          elseif ($env:USE_FRENDS_SOURCES -eq 'true') {
+            if ([string]::IsNullOrEmpty($env:FRENDS_SOURCE_FEED_URL)) {
+              throw "use_frends_sources is true, but FSP_BUILD_TIME_NUGET_FEED_URL is not configured. Set it or provide source_feed_url."
+            }
+            Assert-HttpsUrl $env:FRENDS_SOURCE_FEED_URL 'FSP_BUILD_TIME_NUGET_FEED_URL'
+            if ($hasSourceKey) { $sourceSecret = 'source_feed_api_key' }
+            elseif ($env:HAS_FRENDS_SOURCE_KEY -eq 'true') { $sourceSecret = 'FSP_BUILD_TIME_NUGET_FEED_API_KEY' }
+            else {
+              throw "use_frends_sources is true, but no build-time NuGet feed API key is configured. Set FSP_BUILD_TIME_NUGET_FEED_API_KEY or pass source_feed_api_key."
+            }
+            $sourceUrl = $env:FRENDS_SOURCE_FEED_URL
+            $sourceLabel = 'Frends build-time feed'
+          }
+          elseif ($hasSourceKey) {
+            throw "source_feed_api_key was passed, but there is no source feed to use it with. Set source_feed_url or use_frends_sources."
+          }
+
+          # Target feed (publish). An explicit target_feed_url always needs its own explicit key.
+          if (-not [string]::IsNullOrEmpty($env:TARGET_FEED_URL_INPUT)) {
+            Assert-HttpsUrl $env:TARGET_FEED_URL_INPUT 'target_feed_url'
+            if (-not $hasTargetKey) {
+              throw "target_feed_api_key secret must be passed explicitly when target_feed_url is set."
+            }
+            $targetUrl = $env:TARGET_FEED_URL_INPUT
+            $targetSecret = 'target_feed_api_key'
+            $targetLabel = 'custom (target_feed_url)'
+          }
+          else {
+            if ($env:WORKFLOW_MODE -eq 'work') {
+              $targetUrl = $env:TEST_TARGET_FEED_URL
+              $urlVar = 'FSP_TARGET_TEST_NUGET_FEED_URL'
+              $defaultSecret = 'TASKS_TEST_FEED_API_KEY'
+              $hasDefaultKey = $env:HAS_TEST_TARGET_KEY -eq 'true'
+              $targetLabel = 'TEST feed'
+            }
+            else {
+              $targetUrl = $env:MAIN_TARGET_FEED_URL
+              $urlVar = 'FSP_TARGET_MAIN_NUGET_FEED_URL'
+              $defaultSecret = 'TASKS_FEED_API_KEY'
+              $hasDefaultKey = $env:HAS_MAIN_TARGET_KEY -eq 'true'
+              $targetLabel = 'MAIN feed'
+            }
+            if ([string]::IsNullOrEmpty($targetUrl)) {
+              throw "No target feed URL found for workflow_mode '$env:WORKFLOW_MODE'. Provide the org/repo variable $urlVar, or pass target_feed_url."
+            }
+            Assert-HttpsUrl $targetUrl $urlVar
+            if ($hasTargetKey) { $targetSecret = 'target_feed_api_key' }
+            elseif ($hasDefaultKey) { $targetSecret = $defaultSecret }
+            else {
+              throw "No target feed API key found for workflow_mode '$env:WORKFLOW_MODE'. Provide the org/repo secret $defaultSecret, or pass target_feed_api_key."
+            }
+          }
+
+          "source_feed_url=$sourceUrl" >> $env:GITHUB_OUTPUT
+          "source_api_key_secret=$sourceSecret" >> $env:GITHUB_OUTPUT
+          "target_feed_url=$targetUrl" >> $env:GITHUB_OUTPUT
+          "target_api_key_secret=$targetSecret" >> $env:GITHUB_OUTPUT
+
+          @(
+            "## Feeds for this run",
+            "Branch **$env:BRANCH**, mode **$env:WORKFLOW_MODE**",
+            "",
+            "| | Feed | URL | API key secret |",
+            "|---|---|---|---|",
+            "| Source (restore) | $sourceLabel | $sourceUrl | $sourceSecret |",
+            "| Target (publish) | $targetLabel | $targetUrl | $targetSecret |"
+          ) >> $env:GITHUB_STEP_SUMMARY
 
   prepare_editorconfig:
     name: Prepare .editorconfig
@@ -256,7 +296,7 @@ jobs:
 
   build_windows:
     name: Build on windows-latest
-    needs: [ validate_inputs, prepare_editorconfig ]
+    needs: [ validate_inputs, resolve_feeds, prepare_editorconfig ]
     if: ${{ inputs.os == 'win' || inputs.os == 'all' }}
     runs-on: windows-latest
     steps:
@@ -267,8 +307,8 @@ jobs:
         uses: FrendsPlatform/FrendsTasks/.github/actions/dotnet-setup@main
         with:
           dotnet_version: ${{ inputs.dotnet_version }}
-          feed_url: ${{ inputs.source_feed_url || (inputs.use_frends_sources && vars.FSP_BUILD_TIME_NUGET_FEED_URL || '') }}
-          api_key: ${{ secrets.source_feed_api_key || (inputs.use_frends_sources && secrets.FSP_BUILD_TIME_NUGET_FEED_API_KEY || '') }}
+          feed_url: ${{ needs.resolve_feeds.outputs.source_feed_url }}
+          api_key: ${{ secrets[needs.resolve_feeds.outputs.source_api_key_secret] }}
 
       - name: Download .editorconfig
         uses: actions/download-artifact@v8.0.1
@@ -296,7 +336,7 @@ jobs:
 
   build_linux:
     name: Build on ubuntu-latest
-    needs: [ validate_inputs, prepare_editorconfig ]
+    needs: [ validate_inputs, resolve_feeds, prepare_editorconfig ]
     if: ${{ inputs.os == 'lin' || inputs.os == 'all' }}
     runs-on: ubuntu-latest
     steps:
@@ -307,8 +347,8 @@ jobs:
         uses: FrendsPlatform/FrendsTasks/.github/actions/dotnet-setup@main
         with:
           dotnet_version: ${{ inputs.dotnet_version }}
-          feed_url: ${{ inputs.source_feed_url || (inputs.use_frends_sources && vars.FSP_BUILD_TIME_NUGET_FEED_URL || '') }}
-          api_key: ${{ secrets.source_feed_api_key || (inputs.use_frends_sources && secrets.FSP_BUILD_TIME_NUGET_FEED_API_KEY || '') }}
+          feed_url: ${{ needs.resolve_feeds.outputs.source_feed_url }}
+          api_key: ${{ secrets[needs.resolve_feeds.outputs.source_api_key_secret] }}
 
       - name: Download .editorconfig
         uses: actions/download-artifact@v8.0.1
@@ -354,7 +394,7 @@ jobs:
 
   code_quality:
     name: Check Code Quality
-    needs: [ build_linux, build_windows, prepare_editorconfig ]
+    needs: [ build_linux, build_windows, resolve_feeds, prepare_editorconfig ]
     # Reuses the Linux build; falls back to the Windows build when Linux was not selected.
     if: >-
       ${{
@@ -374,8 +414,8 @@ jobs:
         uses: FrendsPlatform/FrendsTasks/.github/actions/dotnet-setup@main
         with:
           dotnet_version: ${{ inputs.dotnet_version }}
-          feed_url: ${{ inputs.source_feed_url || (inputs.use_frends_sources && vars.FSP_BUILD_TIME_NUGET_FEED_URL || '') }}
-          api_key: ${{ secrets.source_feed_api_key || (inputs.use_frends_sources && secrets.FSP_BUILD_TIME_NUGET_FEED_API_KEY || '') }}
+          feed_url: ${{ needs.resolve_feeds.outputs.source_feed_url }}
+          api_key: ${{ secrets[needs.resolve_feeds.outputs.source_api_key_secret] }}
 
       - name: Download build output
         uses: actions/download-artifact@v8.0.1
@@ -462,7 +502,7 @@ jobs:
 
   test_windows:
     name: Test on windows-latest
-    needs: build_windows
+    needs: [ build_windows, resolve_feeds ]
     if: ${{ needs.build_windows.result == 'success' && inputs.workflow_mode != 'release' }}
     runs-on: windows-latest
     steps:
@@ -473,8 +513,8 @@ jobs:
         uses: FrendsPlatform/FrendsTasks/.github/actions/dotnet-setup@main
         with:
           dotnet_version: ${{ inputs.dotnet_version }}
-          feed_url: ${{ inputs.source_feed_url || (inputs.use_frends_sources && vars.FSP_BUILD_TIME_NUGET_FEED_URL || '') }}
-          api_key: ${{ secrets.source_feed_api_key || (inputs.use_frends_sources && secrets.FSP_BUILD_TIME_NUGET_FEED_API_KEY || '') }}
+          feed_url: ${{ needs.resolve_feeds.outputs.source_feed_url }}
+          api_key: ${{ secrets[needs.resolve_feeds.outputs.source_api_key_secret] }}
 
       - name: Download build output
         uses: actions/download-artifact@v8.0.1
@@ -522,7 +562,7 @@ jobs:
 
   test_linux:
     name: Test on ubuntu-latest
-    needs: build_linux
+    needs: [ build_linux, resolve_feeds ]
     if: ${{ needs.build_linux.result == 'success' && inputs.workflow_mode != 'release' }}
     runs-on: ubuntu-latest
     steps:
@@ -533,8 +573,8 @@ jobs:
         uses: FrendsPlatform/FrendsTasks/.github/actions/dotnet-setup@main
         with:
           dotnet_version: ${{ inputs.dotnet_version }}
-          feed_url: ${{ inputs.source_feed_url || (inputs.use_frends_sources && vars.FSP_BUILD_TIME_NUGET_FEED_URL || '') }}
-          api_key: ${{ secrets.source_feed_api_key || (inputs.use_frends_sources && secrets.FSP_BUILD_TIME_NUGET_FEED_API_KEY || '') }}
+          feed_url: ${{ needs.resolve_feeds.outputs.source_feed_url }}
+          api_key: ${{ secrets[needs.resolve_feeds.outputs.source_api_key_secret] }}
 
       - name: Download build output
         uses: actions/download-artifact@v8.0.1
@@ -582,7 +622,7 @@ jobs:
 
   publish:
     name: Publish NuGet package
-    needs: [ build_linux, build_windows, super_linter, code_quality, test_windows, test_linux ]
+    needs: [ resolve_feeds, build_linux, build_windows, super_linter, code_quality, test_windows, test_linux ]
     # Test jobs are skipped in "release" mode or for an OS not selected via inputs.os,
     # so "skipped" is accepted for them, but any failure/cancellation blocks publishing.
     if: >-
@@ -599,26 +639,11 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       package_id_version: ${{ steps.push_package.outputs.package_id_version }}
-      target_feed_url: ${{ env.TARGET_FEED_URL }}
     env:
       # Same build that code_quality uses: Linux, or Windows when Linux was not selected.
       BUILD_ARTIFACT: ${{ inputs.os == 'win' && 'build-windows' || 'build-linux' }}
-      TARGET_FEED_URL: >-
-        ${{
-          inputs.target_feed_url
-            || (inputs.workflow_mode == 'work' && vars.FSP_TARGET_TEST_NUGET_FEED_URL)
-            || (inputs.workflow_mode != 'work' && vars.FSP_TARGET_MAIN_NUGET_FEED_URL)
-            || ''
-        }}
-      # A custom target_feed_url requires its own explicit target_feed_api_key; org keys are only used for the default feeds.
-      # Terms are mutually exclusive on purpose: a missing test key/URL must never fall through to the main feed.
-      TARGET_FEED_API_KEY: >-
-        ${{
-          secrets.target_feed_api_key
-            || (inputs.target_feed_url == '' && inputs.workflow_mode == 'work' && secrets.TASKS_TEST_FEED_API_KEY)
-            || (inputs.target_feed_url == '' && inputs.workflow_mode != 'work' && secrets.TASKS_FEED_API_KEY)
-            || ''
-        }}
+      TARGET_FEED_URL: ${{ needs.resolve_feeds.outputs.target_feed_url }}
+      TARGET_FEED_API_KEY: ${{ secrets[needs.resolve_feeds.outputs.target_api_key_secret] }}
     steps:
       - name: Setup .NET SDK with target NuGet feed
         uses: FrendsPlatform/FrendsTasks/.github/actions/dotnet-setup@main
@@ -658,7 +683,7 @@ jobs:
   # The caller must grant contents: write, since a called workflow cannot exceed the caller's permissions.
   release:
     name: Create GitHub release
-    needs: publish
+    needs: [ publish, resolve_feeds ]
     if: ${{ inputs.workflow_mode == 'main' || inputs.workflow_mode == 'release' }}
     runs-on: ubuntu-latest
     permissions:
@@ -672,5 +697,5 @@ jobs:
           tag_name: release-${{ needs.publish.outputs.package_id_version }}
           name: Release ${{ needs.publish.outputs.package_id_version }}
           body: |
-            The task `${{ needs.publish.outputs.package_id_version }}` was released to the NuGet feed: ${{ needs.publish.outputs.target_feed_url }}
+            The task `${{ needs.publish.outputs.package_id_version }}` was released to the NuGet feed: ${{ needs.resolve_feeds.outputs.target_feed_url }}
             You can install the task via Frends UI Task View.
