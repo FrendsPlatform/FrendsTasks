@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.5.0] - 17.12.2026
+
+### Changed
+
+- Add default support of .net 10.0 to the template.
+- Fix cubertura coverage report generation during official workflow.
+
 ## [2.4.0] - 16.12.2026
 
 ### Changed

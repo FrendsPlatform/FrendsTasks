@@ -181,7 +181,12 @@ runs:
         NO_BUILD: ${{ inputs.no_build }}
       run: |
         $buildArgs = @()
-        if ($env:NO_BUILD -eq 'true') { $buildArgs = @('--no-build', '--configuration', 'Release') }
+        if ($env:NO_BUILD -eq 'true') {
+          Write-Host "Restoring test dependencies before using the prebuilt Release output."
+          dotnet restore
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $buildArgs = @('--no-build', '--configuration', 'Release')
+        }
         $settingsFile = ".runtestsettings"
         if (Test-Path $settingsFile) {
           Write-Host "Using $settingsFile found in workspace."
