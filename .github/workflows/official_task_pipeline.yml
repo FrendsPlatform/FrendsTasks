@@ -486,6 +486,14 @@ jobs:
           "@
           Add-Content -Path .editorconfig -Value $lines
 
+      # The build artifact has no NuGet package cache, so restore before format/analysis load the projects.
+      - name: Restore dependencies
+        shell: pwsh
+        working-directory: ${{ inputs.workdir }}
+        run: |
+          dotnet restore
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Format
         shell: pwsh
         working-directory: ${{ inputs.workdir }}
