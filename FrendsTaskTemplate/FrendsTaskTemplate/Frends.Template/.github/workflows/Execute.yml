@@ -22,23 +22,11 @@ on:
           - release
 
 jobs:
-  setup_mode:
-    runs-on: ubuntu-latest
-    outputs:
-      mode: ${{ steps.mode.outputs.mode }}
-    steps:
-      - id: mode
-        run: |
-          if [ -n "${{ inputs.workflow_mode }}" ]; then mode="${{ inputs.workflow_mode }}"
-          elif [ "${{ github.ref }}" = "refs/heads/main" ]; then mode=main
-          else mode=work; fi
-          echo "mode=$mode" >> "$GITHUB_OUTPUT"
-
   pipeline:
-    needs: setup_mode
     uses: FrendsPlatform/FrendsTasks/.github/workflows/official_task_pipeline.yml@main
     with:
-      workflow_mode: ${{ needs.setup_mode.outputs.mode }}
+      # Empty on push; the pipeline then derives the mode from the branch (default branch -> main, otherwise work).
+      workflow_mode: ${{ inputs.workflow_mode }}
       os: all
       use_frends_sources: true
       workdir: Party.Echo.Execute

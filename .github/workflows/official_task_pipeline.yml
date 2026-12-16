@@ -8,9 +8,10 @@ on:
   workflow_call:
     inputs:
       workflow_mode:
-        required: true
+        required: false
         type: string
-        description: 'Workflow mode: "work" builds, tests and publishes to the test feed, "main" builds, tests, publishes to the main feed and creates a GitHub release, "release" builds, publishes to the main feed and creates a GitHub release.'
+        default: ''
+        description: 'Workflow mode: "work" builds, tests and publishes to the test feed, "main" builds, tests, publishes to the main feed and creates a GitHub release, "release" builds, publishes to the main feed and creates a GitHub release. When empty, it is derived from the branch: the default branch runs "main", any other branch runs "work".'
       os:
         required: false
         type: string
@@ -109,15 +110,25 @@ jobs:
   validate_inputs:
     name: Validate inputs
     runs-on: ubuntu-latest
+    outputs:
+      workflow_mode: ${{ steps.mode.outputs.workflow_mode }}
     steps:
-      - name: Check workflow_mode
+      - id: mode
+        name: Resolve workflow_mode
         shell: pwsh
         env:
-          WORKFLOW_MODE: ${{ inputs.workflow_mode }}
+          WORKFLOW_MODE_INPUT: ${{ inputs.workflow_mode }}
+          GITHUB_REF_FULL: ${{ github.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          if ($env:WORKFLOW_MODE -cnotin @('work', 'main', 'release')) {
-            throw "Invalid workflow_mode '$env:WORKFLOW_MODE'. It must be exactly one of: work, main, release (lowercase)."
+          $mode = $env:WORKFLOW_MODE_INPUT
+          if ([string]::IsNullOrEmpty($mode)) {
+            $mode = if ($env:GITHUB_REF_FULL -eq "refs/heads/$env:DEFAULT_BRANCH") { 'main' } else { 'work' }
           }
+          if ($mode -cnotin @('work', 'main', 'release')) {
+            throw "Invalid workflow_mode '$mode'. It must be exactly one of: work, main, release (lowercase)."
+          }
+          "workflow_mode=$mode" >> $env:GITHUB_OUTPUT
 
       - name: Check os
         shell: pwsh
@@ -131,7 +142,7 @@ jobs:
       - name: Check branch for main/release modes
         shell: pwsh
         env:
-          WORKFLOW_MODE: ${{ inputs.workflow_mode }}
+          WORKFLOW_MODE: ${{ steps.mode.outputs.workflow_mode }}
           GITHUB_REF_FULL: ${{ github.ref }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
@@ -159,7 +170,7 @@ jobs:
         name: Resolve source and target feeds
         shell: pwsh
         env:
-          WORKFLOW_MODE: ${{ inputs.workflow_mode }}
+          WORKFLOW_MODE: ${{ needs.validate_inputs.outputs.workflow_mode }}
           BRANCH: ${{ github.ref_name }}
           USE_FRENDS_SOURCES: ${{ inputs.use_frends_sources }}
           SOURCE_FEED_URL_INPUT: ${{ inputs.source_feed_url }}
@@ -502,8 +513,8 @@ jobs:
 
   test_windows:
     name: Test on windows-latest
-    needs: [ build_windows, resolve_feeds ]
-    if: ${{ needs.build_windows.result == 'success' && inputs.workflow_mode != 'release' }}
+    needs: [ validate_inputs, build_windows, resolve_feeds ]
+    if: ${{ needs.build_windows.result == 'success' && needs.validate_inputs.outputs.workflow_mode != 'release' }}
     runs-on: windows-latest
     steps:
       - name: Checkout
@@ -562,8 +573,8 @@ jobs:
 
   test_linux:
     name: Test on ubuntu-latest
-    needs: [ build_linux, resolve_feeds ]
-    if: ${{ needs.build_linux.result == 'success' && inputs.workflow_mode != 'release' }}
+    needs: [ validate_inputs, build_linux, resolve_feeds ]
+    if: ${{ needs.build_linux.result == 'success' && needs.validate_inputs.outputs.workflow_mode != 'release' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -683,8 +694,8 @@ jobs:
   # The caller must grant contents: write, since a called workflow cannot exceed the caller's permissions.
   release:
     name: Create GitHub release
-    needs: [ publish, resolve_feeds ]
-    if: ${{ inputs.workflow_mode == 'main' || inputs.workflow_mode == 'release' }}
+    needs: [ validate_inputs, publish, resolve_feeds ]
+    if: ${{ needs.validate_inputs.outputs.workflow_mode == 'main' || needs.validate_inputs.outputs.workflow_mode == 'release' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
