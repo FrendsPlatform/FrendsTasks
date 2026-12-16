@@ -1,14 +1,21 @@
 # Changelog
 
+## [2.4.0] - 16.12.2026
+
+### Changed
+
+- Simplify task workflow.
 
 ## [2.3.0] - 12.12.2026
 
 ### Changed
+
 - Update workflow templates.
 
 ## [2.2.0] - 18.11.2026
 
 ### Changed
+
 - Update StyleCop.Analyzers to 1.3.180.
 - Bump minor versions of depencencies in the template to latest stable versions.
 - Move GlobalSuppressions to unified .editorconfig used by nowadays workflows.
