@@ -534,7 +534,7 @@ jobs:
           path: ${{ github.workspace }}/${{ inputs.workdir }}
 
       - name: Test
-        uses: FrendsPlatform/FrendsTasks/.github/actions/dotnet-test@cubertura-fix
+        uses: FrendsPlatform/FrendsTasks/.github/actions/dotnet-test@main
         with:
           workdir: ${{ inputs.workdir }}
           pretest_command: ${{ inputs.pretest_command }}
@@ -594,7 +594,7 @@ jobs:
           path: ${{ github.workspace }}/${{ inputs.workdir }}
 
       - name: Test
-        uses: FrendsPlatform/FrendsTasks/.github/actions/dotnet-test@cubertura-fix
+        uses: FrendsPlatform/FrendsTasks/.github/actions/dotnet-test@main
         with:
           workdir: ${{ inputs.workdir }}
           pretest_command: ${{ inputs.pretest_command }}
