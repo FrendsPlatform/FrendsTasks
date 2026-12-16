@@ -4,8 +4,10 @@ description: 'Shared .NET SDK / NuGet feed setup for Official Frends Tasks pipel
 inputs:
   dotnet_version:
     required: false
-    default: '8.0.x'
-    description: 'The .NET SDK version to install and use.'
+    default: |
+      8.0.x
+      10.0.x
+    description: 'The .NET SDK versions to install and use, one per line.'
   feed_url:
     required: false
     description: 'Optional NuGet feed URL to configure for this job.'
