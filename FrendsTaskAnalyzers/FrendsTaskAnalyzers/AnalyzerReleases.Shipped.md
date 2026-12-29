@@ -105,3 +105,13 @@
  FT0019  | Parameters    | Error    | Parameters are not in the correct order 
  FT0020  | Configuration | Error    | Metadata is missing                     
  FT0021  | Documentation | Error    | DocumentationAnalyzer                   
+
+## Release 1.12.0
+
+### New Rules
+
+ Rule ID | Category  | Severity | Notes             
+---------|-----------|----------|-------------------
+ FT0022  | Migration | Error    | MigrationAnalyzer 
+ FT0023  | Migration | Error    | MigrationAnalyzer 
+ FT0024  | Migration | Error    | MigrationAnalyzer 

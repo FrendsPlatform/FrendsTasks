@@ -59,6 +59,19 @@ complete task method names.
 frends_task_analyzers.task_methods = Frends.Echo.Execute.Echo.Execute;Frends.Echo.Execute.Echo.Execute2
 ```
 
+## Task files
+
+The analyzers also verify the `migration.json` file that is packed with every task:
+
+Analyzers can only read files passed to the compiler as `AdditionalFiles`.
+The NuGet package passes the `migration.json` `Content` item, with its `Pack` and `PackagePath` metadata,
+and the project `Version` property to the analyzers automatically.
+To opt out, set `<FrendsTaskAnalyzersIncludeTaskFiles>false</FrendsTaskAnalyzersIncludeTaskFiles>`
+and include `migration.json` as an `AdditionalFiles` item (with `Pack="true" PackagePath="/"`) yourself.
+
+`migration.json` is validated against a JSON schema with [JsonSchema.Net](https://github.com/json-everything/json-everything) 7.0.0 (MIT),
+which is bundled in the package together with its dependencies.
+
 ## Alternative Usage: Roslynator CLI
 
 If you cannot add a `PackageReference` to your project,
@@ -66,6 +79,9 @@ you can run the analyzers using the [Roslynator CLI](https://josefpihrt.github.i
 
 You will need to configure the task methods using an `.editorconfig` file as described above,
 unless `FrendsTaskMetadata.json` is already configured as an `AdditionalFiles` item.
+`migration.json` must also be included as an `AdditionalFiles` item with `Pack="true" PackagePath="/"`,
+and `Version`, `Pack` and `PackagePath` exposed to the analyzers (`CompilerVisibleProperty`/`CompilerVisibleItemMetadata`),
+because this is done automatically only when the NuGet package is referenced.
 
 1. **Install Roslynator CLI tool**:
 

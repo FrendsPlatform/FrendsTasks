@@ -36,13 +36,20 @@
         <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.11.0" />
 
         <PackageReference Include="System.Text.Json" Version="8.0.5" />
+        <PackageReference Include="JsonSchema.Net" Version="7.0.0" PrivateAssets="all" />
+        <!-- JsonSchema.Net 7.0.0 is built against JsonPointer.Net 5.0.0, newer Json.More.Net requires System.Text.Json 9 -->
+        <PackageReference Include="JsonPointer.Net" Version="5.0.0" PrivateAssets="all" />
+        <PackageReference Include="Json.More.Net" Version="2.0.2" PrivateAssets="all" />
+        <PackageReference Include="Humanizer.Core" Version="2.14.1" PrivateAssets="all" />
     </ItemGroup>
 
     <ItemGroup>
         <None Include="..\README.md" Pack="true" PackagePath="/" />
+        <None Include="build\FrendsTaskAnalyzers.targets" Pack="true" PackagePath="build;buildTransitive" />
+        <EmbeddedResource Include="Analyzers\MigrationAnalyzer\MigrationSchema.json" LogicalName="FrendsTaskAnalyzers.MigrationSchema.json" />
     </ItemGroup>
 
-    <Target Name="AddDllsToNuGet" BeforeTargets="_GetPackageFiles">
+    <Target Name="AddDllsToNuGet" BeforeTargets="_GetPackageFiles" DependsOnTargets="ResolvePackageAssets">
         <JoinItems Left="@(ResolvedCompileFileDefinitions)" LeftKey="NuGetPackageId" LeftMetadata="*" Right="@(PackageReference)" RightKey="" RightMetadata="*" ItemSpecToUse="Left">
             <Output TaskParameter="JoinResult" ItemName="_PackagesToPack" />
         </JoinItems>

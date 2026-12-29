@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO;
@@ -13,8 +14,12 @@ namespace FrendsTaskAnalyzers.Extensions;
 public static class AnalyzerOptionsExtensions
 {
     private const string TaskMetadataFileName = "FrendsTaskMetadata.json";
+    private const string MigrationFileName = "migration.json";
 
     private const string RootNamespaceKey = "build_property.rootnamespace";
+    private const string VersionKey = "build_property.version";
+    private const string PackKey = "build_metadata.AdditionalFiles.Pack";
+    private const string PackagePathKey = "build_metadata.AdditionalFiles.PackagePath";
     private const string KeyPrefix = "frends_task_analyzers";
     private const string TaskMethodsKey = $"{KeyPrefix}.task_methods";
 
@@ -32,6 +37,39 @@ public static class AnalyzerOptionsExtensions
             return jsonTaskMethods;
 
         return null;
+    }
+
+    /// <summary>
+    /// Task version from the project Version property, exposed to analyzers by FrendsTaskAnalyzers.targets.
+    /// </summary>
+    public static TaskVersion? GetTaskVersion(this AnalyzerOptions options) =>
+        options.AnalyzerConfigOptionsProvider.GlobalOptions.TryGetValue(VersionKey, out var value)
+        && TaskVersion.TryParse(value, out var version)
+            ? version
+            : null;
+
+    /// <summary>
+    /// Returns the migration.json additional file packed to the package root,
+    /// or any migration.json additional file when none is packed correctly.
+    /// </summary>
+    public static AdditionalText? GetMigrationFile(this AnalyzerOptions options, out bool isPacked)
+    {
+        var files = options.AdditionalFiles
+            .Where(f => string.Equals(Path.GetFileName(f.Path), MigrationFileName, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        var packed = files.FirstOrDefault(options.IsPackedToRoot);
+        isPacked = packed is not null;
+        return packed ?? files.FirstOrDefault();
+    }
+
+    private static bool IsPackedToRoot(this AnalyzerOptions options, AdditionalText file)
+    {
+        var config = options.AnalyzerConfigOptionsProvider.GetOptions(file);
+        return config.TryGetValue(PackKey, out var pack)
+               && string.Equals(pack.Trim(), "true", StringComparison.OrdinalIgnoreCase)
+               && config.TryGetValue(PackagePathKey, out var packagePath)
+               && packagePath.Trim() is "/" or "\\";
     }
 
     private static IImmutableList<TaskMethod>? TaskMethodsFromJsonFile(
