@@ -1,0 +1,304 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://frends.com/schemas/task-migration.schema.json",
+  "title": "Frends Task Migration",
+  "description": "Describes how the parameters of a Task are migrated between Task versions. The root is an array to allow future namespace changes; initially it is not used beyond one entry per Task.",
+  "type": "array",
+  "items": {
+    "$ref": "#/$defs/taskMigration"
+  },
+  "$defs": {
+    "taskMigration": {
+      "type": "object",
+      "description": "All migrations for a single Task.",
+      "properties": {
+        "Task": {
+          "type": "string",
+          "description": "Name of the Task being migrated from, e.g. Frends.DatabaseXyz.ExecuteQuery.",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$"
+        },
+        "Migrations": {
+          "type": "array",
+          "description": "Version migrations, listed in ascending version order. Versions should be unique within a Task.",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/versionMigration"
+          }
+        }
+      },
+      "required": [
+        "Task",
+        "Migrations"
+      ],
+      "additionalProperties": false
+    },
+    "versionMigration": {
+      "type": "object",
+      "description": "A set of operations that migrates parameters for one Task version.",
+      "properties": {
+        "Version": {
+          "type": "string",
+          "description": "The version this migration is for (semantic version).",
+          "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?(\\+[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$"
+        },
+        "Description": {
+          "type": "string",
+          "description": "Short description of the migration."
+        },
+        "Migration": {
+          "type": "array",
+          "description": "Operations executed in order. Paths are relative to the Task parameter root.",
+          "items": {
+            "$ref": "#/$defs/operation"
+          }
+        }
+      },
+      "required": [
+        "Version",
+        "Migration"
+      ],
+      "additionalProperties": false
+    },
+    "propertyPath": {
+      "type": "string",
+      "description": "Dot-separated property path, e.g. Options.AuthenticationType. Inside an ArrayMigration the path is relative to the array item.",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$"
+    },
+    "stringMap": {
+      "type": "object",
+      "description": "Mapping of old string to new string.",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "operation": {
+      "type": "object",
+      "description": "A single migration operation, discriminated by Type. Only the definition selected by Type is applied.",
+      "properties": {
+        "Type": {
+          "enum": [
+            "Copy",
+            "Set",
+            "Map",
+            "RegexMap",
+            "ArrayMigration"
+          ]
+        }
+      },
+      "required": [
+        "Type"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "Type": {
+                "const": "Copy"
+              }
+            },
+            "required": [
+              "Type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/copyOperation"
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "Type": {
+                "const": "Set"
+              }
+            },
+            "required": [
+              "Type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/setOperation"
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "Type": {
+                "const": "Map"
+              }
+            },
+            "required": [
+              "Type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/mapOperation"
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "Type": {
+                "const": "RegexMap"
+              }
+            },
+            "required": [
+              "Type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/regexMapOperation"
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "Type": {
+                "const": "ArrayMigration"
+              }
+            },
+            "required": [
+              "Type"
+            ]
+          },
+          "then": {
+            "$ref": "#/$defs/arrayMigrationOperation"
+          }
+        }
+      ]
+    },
+    "copyOperation": {
+      "type": "object",
+      "description": "Copies the value of Source to Target.",
+      "properties": {
+        "Type": {
+          "const": "Copy"
+        },
+        "Source": {
+          "$ref": "#/$defs/propertyPath"
+        },
+        "Target": {
+          "$ref": "#/$defs/propertyPath"
+        }
+      },
+      "required": [
+        "Type",
+        "Source",
+        "Target"
+      ],
+      "additionalProperties": false
+    },
+    "setOperation": {
+      "type": "object",
+      "description": "Sets Target to a static value.",
+      "properties": {
+        "Type": {
+          "const": "Set"
+        },
+        "Target": {
+          "$ref": "#/$defs/propertyPath"
+        },
+        "Value": {
+          "type": [
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ],
+          "description": "Static value to set."
+        }
+      },
+      "required": [
+        "Type",
+        "Target",
+        "Value"
+      ],
+      "additionalProperties": false
+    },
+    "mapOperation": {
+      "type": "object",
+      "description": "Maps explicit values of Source (e.g. enum members) to new values and writes the result to Target.",
+      "properties": {
+        "Type": {
+          "const": "Map"
+        },
+        "Source": {
+          "$ref": "#/$defs/propertyPath"
+        },
+        "Target": {
+          "$ref": "#/$defs/propertyPath"
+        },
+        "Maps": {
+          "$ref": "#/$defs/stringMap"
+        }
+      },
+      "required": [
+        "Type",
+        "Source",
+        "Target",
+        "Maps"
+      ],
+      "additionalProperties": false
+    },
+    "regexMapOperation": {
+      "type": "object",
+      "description": "Applies regex replacements to the value of Source and writes the result to Target. Keys are regex patterns, values are replacement strings (e.g. $1). Maps are applied in the order listed.",
+      "properties": {
+        "Type": {
+          "const": "RegexMap"
+        },
+        "Source": {
+          "$ref": "#/$defs/propertyPath"
+        },
+        "Target": {
+          "$ref": "#/$defs/propertyPath"
+        },
+        "Maps": {
+          "$ref": "#/$defs/stringMap"
+        }
+      },
+      "required": [
+        "Type",
+        "Source",
+        "Target",
+        "Maps"
+      ],
+      "additionalProperties": false
+    },
+    "arrayMigrationOperation": {
+      "type": "object",
+      "description": "Applies operations to each item of the Source array and writes the resulting array to Target. Paths in Maps are relative to the array item.",
+      "properties": {
+        "Type": {
+          "const": "ArrayMigration"
+        },
+        "Source": {
+          "$ref": "#/$defs/propertyPath"
+        },
+        "Target": {
+          "$ref": "#/$defs/propertyPath"
+        },
+        "Maps": {
+          "type": "array",
+          "description": "Operations executed in order for every array item.",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/operation"
+          }
+        }
+      },
+      "required": [
+        "Type",
+        "Source",
+        "Target",
+        "Maps"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

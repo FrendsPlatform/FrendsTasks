@@ -1,0 +1,28 @@
+<Project>
+
+  <!-- Exposes the task version and the packing of migration.json to the analyzers -->
+  <ItemGroup>
+    <CompilerVisibleProperty Include="Version" />
+    <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="Pack" />
+    <CompilerVisibleItemMetadata Include="AdditionalFiles" MetadataName="PackagePath" />
+  </ItemGroup>
+
+  <!--
+    Analyzers can only read files passed to the compiler as AdditionalFiles.
+    Task projects include migration.json as <Content Include="migration.json" Pack="true" PackagePath="/" />,
+    so pass such Content items (with their Pack and PackagePath metadata) to the analyzers.
+    Set FrendsTaskAnalyzersIncludeTaskFiles to false to opt out.
+  -->
+  <Target Name="FrendsTaskAnalyzersIncludeTaskFiles"
+          BeforeTargets="CoreCompile;GenerateMSBuildEditorConfigFileShouldRun"
+          Condition="'$(FrendsTaskAnalyzersIncludeTaskFiles)' != 'false'">
+    <ItemGroup>
+      <_FrendsTaskMigration Include="@(Content)"
+                            Condition="'%(Filename)%(Extension)' == 'migration.json' and Exists('%(FullPath)')" />
+      <AdditionalFiles Remove="@(_FrendsTaskMigration)" />
+      <AdditionalFiles Include="@(_FrendsTaskMigration)" />
+      <_FrendsTaskMigration Remove="@(_FrendsTaskMigration)" />
+    </ItemGroup>
+  </Target>
+
+</Project>
