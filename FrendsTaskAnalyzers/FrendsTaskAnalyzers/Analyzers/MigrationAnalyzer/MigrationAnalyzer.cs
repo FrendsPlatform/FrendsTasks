@@ -59,12 +59,25 @@ public class MigrationAnalyzer : BaseAnalyzer
         }
         catch (JsonException e)
         {
-            var location = CreateLocation(migrationFile.Path, text, e.LineNumber ?? 0, e.BytePositionInLine ?? 0);
+            var line = text.Lines[(int)Math.Min(Math.Max(e.LineNumber ?? 0, 0), text.Lines.Count - 1)];
+            var column = GetUtf16Column(line.ToString(), e.BytePositionInLine ?? 0);
+            var location = CreateLocation(migrationFile.Path, text, e.LineNumber ?? 0, column);
             context.ReportDiagnostic(Diagnostic.Create(MigrationRules.MigrationInvalid, location, e.Message));
             return;
         }
 
-        var errors = GetErrors(Schema.Value.Evaluate(root, EvaluationOptions)).ToList();
+        List<(string Pointer, string Message)> errors;
+        try
+        {
+            errors = GetErrors(Schema.Value.Evaluate(root, EvaluationOptions)).ToList();
+        }
+        catch (Exception)
+        {
+            context.ReportDiagnostic(Diagnostic.Create(MigrationRules.MigrationInvalid, fileStart,
+                "The migration document could not be evaluated."));
+            return;
+        }
+
         if (errors.Count == 0)
         {
             AnalyzeBreakingChange(context, root!, fileStart);
@@ -76,6 +89,31 @@ public class MigrationAnalyzer : BaseAnalyzer
             var message = error.Pointer.Length == 0 ? error.Message : $"{error.Pointer}: {error.Message}";
             context.ReportDiagnostic(Diagnostic.Create(MigrationRules.MigrationInvalid, fileStart, message));
         }
+    }
+
+    private static long GetUtf16Column(string line, long utf8ByteColumn)
+    {
+        var byteColumn = Math.Max(utf8ByteColumn, 0);
+        long bytes = 0;
+        var column = 0;
+        while (column < line.Length)
+        {
+            var character = line[column];
+            var characterCount = char.IsHighSurrogate(character)
+                                 && column + 1 < line.Length
+                                 && char.IsLowSurrogate(line[column + 1]) ? 2 : 1;
+            var byteCount = characterCount == 2 ? 4
+                : character <= 0x7F ? 1
+                : character <= 0x7FF ? 2
+                : 3;
+
+            if (bytes + byteCount > byteColumn) return column;
+
+            bytes += byteCount;
+            column += characterCount;
+        }
+
+        return column;
     }
 
     private static IEnumerable<(string Pointer, string Message)> GetErrors(EvaluationResults result)

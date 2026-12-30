@@ -172,7 +172,16 @@ public static class TestCases
             // Case 24: Content after the root element is not allowed, comments are
             Case(24, "[] // comment\n[]", null,
                 Invalid(2, 1,
-                    "'[' is invalid after a single JSON value. Expected end of data. LineNumber: 1 | BytePositionInLine: 0."))
+                    "'[' is invalid after a single JSON value. Expected end of data. LineNumber: 1 | BytePositionInLine: 0.")),
+            // Case 25: UTF-8 byte positions are converted to UTF-16 columns
+            Case(25, """[ { "Task": "😀" "Migrations": [] }]""", null,
+                Invalid(1, 18,
+                    "'\"' is invalid after a value. Expected either ',', '}', or ']'. LineNumber: 0 | BytePositionInLine: 19.")),
+            // Case 26: Evaluation failures are reported as invalid migration files
+            Case(26,
+                """[{ "Task": "Party.Echo.Execute", "Task": "Party.Echo.Execute", "Migrations": [{ "Version": "1.0.0", "Migration": [] }] }]""",
+                null,
+                Invalid("The migration document could not be evaluated."))
         ];
     }
 
